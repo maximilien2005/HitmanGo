@@ -1,5 +1,3 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -14,15 +12,22 @@ UCLASS()
 class HITMANGO_API AGM_PlagueTaleGo : public AGameModeBase
 {
 	GENERATED_BODY()
-	
+
 public:
 	void PossessPlayerPawn(AMasterPawn* PlayerPawn);
+
+	UFUNCTION(BlueprintCallable, Category = "Turn Management")
+	void StartPlayerMovement(AMasterPawn* MovingPawn);
 
 	UFUNCTION(BlueprintCallable, Category = "Turn Management")
 	void OnPlayerMoveFinished();
 
 	UFUNCTION(BlueprintCallable, Category = "Turn Management")
 	void OnExitReached(AActor* Actor);
+
+	// Événement déclenché en Blueprint lorsque le niveau est réussi (écran de victoire / niveau suivant)
+	UFUNCTION(BlueprintImplementableEvent, Category = "Turn Management")
+	void OnLevelCompleted();
 
 protected:
 	virtual void BeginPlay() override;
@@ -31,6 +36,14 @@ private:
 	virtual void InitGameState() override;
 	void GameOver();
 
+	void RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack);
+	void ClearMovingPawnsTracking();
+
+	UFUNCTION()
+	void HandleTrackedPawnMovementFinished(AMasterPawn* FinishedPawn);
+
+	void ResolvePhaseAfterAllMovesFinished();
+
 	void RunEnemiesTurn();
 	void OnEnemiesMoveFinished();
 
@@ -38,12 +51,15 @@ private:
 	void OnHugoMoveFinished();
 
 	void HandleDefeat(AMasterPawn* DefeatedPawn);
-	bool IsPawnCaughtBy(AMasterPawn* FriendlyPawn, AMasterPawn* EnemyPawn) const;
-	bool IsPawnOnEnemyCell(AMasterPawn* FriendlyPawn) const;
+	bool IsPawnCaughtBy(const AMasterPawn* FriendlyPawn, const AMasterPawn* EnemyPawn) const;
+	bool IsPawnOnEnemyCell(const AMasterPawn* FriendlyPawn) const;
 
 	UPROPERTY(Transient)
-	AGridManager* GridManager;
+	AGridManager* GridManager = nullptr;
 
 	UPROPERTY(Transient)
-	AGS_PlagueTaleGo* PlagueGoGameState;
+	AGS_PlagueTaleGo* PlagueGoGameState = nullptr;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AMasterPawn>> TrackedMovingPawns;
 };

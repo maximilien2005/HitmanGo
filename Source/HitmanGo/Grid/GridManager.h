@@ -10,7 +10,7 @@ class AMasterPawn;
 class AEnemyPawn;
 class APlayerPawn;
 class AHugoPawn;
-class UChildActorComponent;
+enum class EPawnTeam : uint8;
 
 UCLASS()
 class HITMANGO_API AGridManager : public AActor {
@@ -28,41 +28,26 @@ protected:
 	USceneComponent* Paths;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	UInstancedStaticMeshComponent* CellInstancedMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	UInstancedStaticMeshComponent* PathInstancedMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UInstancedStaticMeshComponent* HighlightInstancedMesh;
 
 private:
 	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 
-	void BuildUsedCellInstances();
-	void AddCellInstance(FIntVector2 CellCoords);
-	void BuildSpecialCells();
-	void BuildPaths();
-	AMasterPawn* SpawnPawnOnGrid(TSubclassOf<AMasterPawn> PawnClass, FIntVector2 CellCoords, EGridDirection Direction);
-	void SpawnPlayer();
-	void SpawnEnemies();
-
+	void RegisterLevelGridActors();
+	void CollectLevelMismatches(TArray<FString>& OutMismatches) const;
+	void RegisterLevelPawnsAtBeginPlay();
 	void ClearGrid();
 
-
-
 #if WITH_EDITOR
-	UChildActorComponent* CreatePawnPreview(USceneComponent* ParentGroup, TSubclassOf<AMasterPawn> PawnClass, FIntVector2 CellCoords, EGridDirection Direction);
-	void BuildPlayerPreview();
-	void BuildEnemiesPreview();
-	void BuildCellInstances();
-	void BuildDebugTexts();
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-
-	void ClearEditorVisuals();
-	void ClearPreviewGroup(USceneComponent* ParentGroup);
-	void ClearDebugTexts();
+	AMasterPawn* SpawnEditorLevelPawn(TSubclassOf<AMasterPawn> PawnClass, FIntVector2 CellCoords, EGridDirection Direction, EPawnTeam Team);
+	AMainPath* SpawnEditorPathActor(const FChemainStruct& PathData);
+	AMainCell* SpawnEditorCellActor(TSubclassOf<AMainCell> CellClass, FIntVector2 CellCoords, FIntVector2 TargetPos, bool bIsAutoBaseCell);
+	void ClearEditorLevelActors();
+	void RefreshDebugCoords();
+	void ClearDebugCoords();
 #endif
 
 public:
@@ -72,20 +57,62 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters")
 	float EspaceCells = 200.0f;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
-	TMap<FIntVector2, UMainCellComponent*> RuntimeSpecialCells;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters", meta = (ClampMin = "0.0"))
+	float PawnSlotPadding = 8.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters", meta = (ClampMin = "0.0"))
+	float PairedPawnsSlotOffset = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
-	TMap<FVector2D, UMainPathComponent*> RuntimeSpecialPaths;
+	TMap<FIntVector2, AMainCell*> RuntimeCells;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
+	TMap<FVector2D, AMainPath*> RuntimePaths;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
-	APlayerPawn* ActivePlayerPawn = nullptr;
+	AMasterPawn* ActivePlayerPawn = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
 	AHugoPawn* ActiveHugoPawn = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
-	TArray<AEnemyPawn*> ActiveEnemies;
+	TArray<AMasterPawn*> ActiveEnemies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
+	TArray<AMasterPawn*> ActiveAlliers;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<UGridDataAsset> PreviousGridData = nullptr;
+
+	UPROPERTY(Transient)
+	bool bIsSyncingFromDataAsset = false;
+
+	UPROPERTY(EditAnywhere, Category = "Editable | Debug")
+	bool bLookCoords = false;
+#endif
+
+#if WITH_EDITOR
+	void ApplyGridDataToLevel();
+	void SyncDataAssetFromLevel(AMasterPawn* IgnoredPawn = nullptr, AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
+	void RefreshAutoBaseCells(const TSet<FIntVector2>& ConnectedCells, const TSet<FIntVector2>& SpecialCells);
+	void CleanupDisconnectedCells(AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
+	void EnsureUniquePlayerTeam(AMasterPawn* CandidatePawn);
+	void RefreshEditorCellSlots(FIntVector2 CellCoords);
+#endif
+
+	// Compare le niveau avec le GridData et logue les différences (bouton dans le panneau Détails + appelé au BeginPlay)
+	UFUNCTION(CallInEditor, Category = "Editable | Debug")
+	void CheckLevelMatchesGridData();
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Layout")
+	TArray<AMasterPawn*> GetPawnsOnCell(FIntVector2 CellCoords) const;
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Layout")
+	FVector ComputePawnSlotOffset(const AMasterPawn* TargetPawn, int32 PawnIndex, int32 TotalPawns, const TArray<AMasterPawn*>& PawnsOnCell) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Grid | Layout")
+	void RefreshCellPawnOffsets(FIntVector2 CellCoords, bool bSnapImmediately = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Grid")
 	TArray<FIntVector2> GetConnectedCells(FIntVector2 PositionCheck, AActor* MovingActor = nullptr) const;
@@ -115,7 +142,7 @@ public:
 	EGridDirection WorldRotationToDirection(FRotator WorldRotation) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
-	UMainPathComponent* GetSpecialPathBetween(FIntVector2 CellA, FIntVector2 CellB) const;
+	AMainPath* GetSpecialPathBetween(FIntVector2 CellA, FIntVector2 CellB) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
 	FVector2D GetPathCoordsKey(FIntVector2 GridCellPositionA, FIntVector2 GridCellPositionB) const;
@@ -140,16 +167,4 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Grid Interaction")
 	void TriggerPath(FVector2D PathCoords, AMasterPawn* TargetPawn);
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	USceneComponent* Previews;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	USceneComponent* PlayersPreview;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	USceneComponent* EnemiesPreview;
-
-	UPROPERTY(EditAnywhere, Category = "Editable | Debug")
-	bool bLookCoords = false;
-#endif
 };

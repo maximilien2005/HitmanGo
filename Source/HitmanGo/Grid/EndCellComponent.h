@@ -1,16 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Grid/MainCellComponent.h"
+#include "MainCellComponent.h"
 #include "EndCellComponent.generated.h"
 
-class AMasterPawn;
-
-UCLASS(Blueprintable, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class HITMANGO_API UEndCellComponent : public UMainCellComponent {
+UCLASS()
+class HITMANGO_API AEndCell : public AMainCell {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBeActivatedBy(const AMasterPawn* Pawn) const override;
-	virtual void ExecuteCellLogic(AMasterPawn* InteractingPawn) override;
+	virtual bool CanBeActivatedBy_Implementation(AMasterPawn* Pawn) override;
+	virtual void ExecuteCellLogic_Implementation(AMasterPawn* Pawn) override;
 };

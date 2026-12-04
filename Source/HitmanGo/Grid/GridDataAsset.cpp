@@ -1,5 +1,6 @@
 #include "GridDataAsset.h"
 #include "GridManager.h"
+#include "Pawns/MasterPawn.h"
 #include "UObject/UObjectIterator.h"
 
 FVector2D UGridDataAsset::GetPathCoordsKey(FIntVector2 GridCellPositionA, FIntVector2 GridCellPositionB) const {
@@ -7,6 +8,14 @@ FVector2D UGridDataAsset::GetPathCoordsKey(FIntVector2 GridCellPositionA, FIntVe
 		(GridCellPositionA.X + GridCellPositionB.X) / 2.0f,
 		(GridCellPositionA.Y + GridCellPositionB.Y) / 2.0f
 	);
+}
+
+bool UGridDataAsset::IsEmpty() const {
+	return PlayerClass == nullptr
+		&& listChemainData.Num() == 0
+		&& listEnemiesStart.Num() == 0
+		&& listAlliersStart.Num() == 0
+		&& listSpecialCells.Num() == 0;
 }
 
 #if WITH_EDITOR
@@ -21,9 +30,8 @@ void UGridDataAsset::GenerateEditorPath() {
 
 		FChemainStruct NewPath;
 		NewPath.GridCellPositionA = CurrentCell;
-
 		NewPath.GridCellPositionB = NextCell;
-		NewPath.SpecialPathClass = nullptr;
+		NewPath.SpecialPathClass = PathToolClass;
 
 		FVector2D PathKey = GetPathCoordsKey(CurrentCell, NextCell);
 		listChemainData.Add(PathKey, NewPath);
@@ -38,7 +46,6 @@ void UGridDataAsset::GenerateEditorPath() {
 void UGridDataAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// Recalcule automatiquement les clés de la Map si on modifie les coordonnées A ou B à la main dans le Data Asset
 	TMap<FVector2D, FChemainStruct> CorrectedPathMap;
 	for (const TPair<FVector2D, FChemainStruct>& ChainDataPair : listChemainData) {
 		FVector2D CorrectKey = GetPathCoordsKey(ChainDataPair.Value.GridCellPositionA, ChainDataPair.Value.GridCellPositionB);
@@ -46,15 +53,31 @@ void UGridDataAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	}
 	listChemainData = CorrectedPathMap;
 
+	// Supprime automatiquement les cases spéciales non reliées à un chemin
+	TSet<FIntVector2> ConnectedCells;
+	for (const TPair<FVector2D, FChemainStruct>& ChainDataPair : listChemainData) {
+		ConnectedCells.Add(ChainDataPair.Value.GridCellPositionA);
+		ConnectedCells.Add(ChainDataPair.Value.GridCellPositionB);
+	}
+
+	TArray<FIntVector2> DisconnectedSpecialCells;
+	for (const TPair<FIntVector2, FSpecialCellConfig>& CellPair : listSpecialCells) {
+		if (!ConnectedCells.Contains(CellPair.Key)) {
+			DisconnectedSpecialCells.Add(CellPair.Key);
+		}
+	}
+	for (const FIntVector2& KeyToRemove : DisconnectedSpecialCells) {
+		listSpecialCells.Remove(KeyToRemove);
+	}
+
 	RefreshConnectedGridManagers();
 }
 
 void UGridDataAsset::RefreshConnectedGridManagers() {
-	// Met à jour automatiquement tous les GridManagers dans l'éditeur qui utilisent ce Data Asset
 	for (TObjectIterator<AGridManager> It; It; ++It) {
 		AGridManager* Grid = *It;
 		if (IsValid(Grid) && !Grid->IsTemplate() && Grid->GridData == this) {
-			Grid->RerunConstructionScripts();
+			Grid->ApplyGridDataToLevel();
 		}
 	}
 }

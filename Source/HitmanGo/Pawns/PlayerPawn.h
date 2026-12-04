@@ -13,5 +13,10 @@ UCLASS()
 class HITMANGO_API APlayerPawn : public AMasterPawn
 {
 	GENERATED_BODY()
+	APlayerPawn();
+
+	//le joueur tourne pas fonction reste vide
+	virtual void SetFacingDirection(EGridDirection NewDirection) override;
+
 	
 };

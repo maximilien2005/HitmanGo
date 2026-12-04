@@ -3,3 +3,10 @@
 
 #include "Pawns/PlayerPawn.h"
 
+APlayerPawn::APlayerPawn() {
+	PawnTeam = EPawnTeam::Player;
+}
+
+void APlayerPawn::SetFacingDirection(EGridDirection NewDirection) {
+	//le joueur tourne pas fonction reste vide
+}

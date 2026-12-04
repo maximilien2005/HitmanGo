@@ -10,11 +10,10 @@
 #include "Pawns/PlayerPawn.h"
 #include "GM_PlagueTaleGo.h"
 
-void  APC_PlagueTaleGo::BeginPlay() {
+void APC_PlagueTaleGo::BeginPlay() {
 	Super::BeginPlay();
 
-	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
-	{
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer())) {
 		if (ensure(IsValid(PlagueGoInputMapping))) {
 			Subsystem->AddMappingContext(PlagueGoInputMapping, 0);
 		}
@@ -43,13 +42,41 @@ void APC_PlagueTaleGo::OnClickStarted() {
 		return;
 	}
 
+	if (GridManager->ActivePlayerPawn->bIsMovingSmoothly) {
+		return;
+	}
+
 	GridManager->ClearCellHighlights();
 
 	if (GS->CurrentGamePhase == EGamePhase::PlayerTurn) {
 		FHitResult HitResult;
-		const bool bGotHit = GetHitResultUnderCursor(ECC_Visibility, false, HitResult);
+		bool bGotHit = false;
 
-		if (HitResult.GetActor() == GridManager->ActivePlayerPawn) {
+		FVector WorldOrigin;
+		FVector WorldDirection;
+		if (DeprojectMousePositionToWorld(WorldOrigin, WorldDirection)) {
+			const FVector TraceEnd = WorldOrigin + (WorldDirection * HitResultTraceDistance);
+			constexpr float ClickSphereRadius = 25.0f;
+
+			bGotHit = UKismetSystemLibrary::SphereTraceSingle(
+				this,
+				WorldOrigin,
+				TraceEnd,
+				ClickSphereRadius,
+				UEngineTypes::ConvertToTraceType(ECC_Visibility),
+				false,
+				TArray<AActor*>(),
+				EDrawDebugTrace::None,
+				HitResult,
+				true
+			);
+		}
+
+		const bool bHitPlayerPawn =
+			bGotHit &&
+			HitResult.GetActor() == GridManager->ActivePlayerPawn;
+
+		if (bHitPlayerPawn) {
 			bIsPawnSelected = true;
 			GridManager->ShowCellHighlights(GridManager->GetConnectedCells(GridManager->ActivePlayerPawn->CurrentGridPosition, GridManager->ActivePlayerPawn));
 			return;
@@ -58,12 +85,12 @@ void APC_PlagueTaleGo::OnClickStarted() {
 		if (bIsPawnSelected) {
 			FIntVector2 TargetCellCoords;
 			bool bIsValidCell = GridManager->WorldToGridLocation(HitResult.ImpactPoint, TargetCellCoords);
-			if(bGotHit && bIsValidCell && GridManager->ActivePlayerPawn->MoveToCell(TargetCellCoords)) {
+			if (bGotHit && bIsValidCell && GridManager->ActivePlayerPawn->MoveToCell(TargetCellCoords)) {
 				AGM_PlagueTaleGo* GM = GetWorld()->GetAuthGameMode<AGM_PlagueTaleGo>();
 				if (!ensure(IsValid(GM))) {
 					return;
 				}
-				GM->OnPlayerMoveFinished();
+				GM->StartPlayerMovement(GridManager->ActivePlayerPawn);
 			}
 		}
 	}

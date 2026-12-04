@@ -2,50 +2,236 @@
 #include "Grid/GridManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/CapsuleComponent.h"
+#include "Kismet/GameplayStatics.h"
 
 AMasterPawn::AMasterPawn() {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
+	PawnTeam = EPawnTeam::Enemy;
+
+	// Le root porte la collision de visibilité pour permettre la sélection dans le viewport et en jeu
 	PawnStaticMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PawnStaticMesh"));
 	SetRootComponent(PawnStaticMesh);
+	PawnStaticMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	PawnStaticMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	PawnStaticMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
-	SelectionCollision = CreateDefaultSubobject<UCapsuleComponent>(TEXT("SelectionCollision"));
-	SelectionCollision->SetupAttachment(PawnStaticMesh);
-	SelectionCollision->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	SelectionCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-	SelectionCollision->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-
-	BaseBottom = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseBottom"));
-	BaseBottom->SetupAttachment(PawnStaticMesh);
-	BaseBottom->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
-	BaseBottom->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
-	BaseBottom->SetRelativeScale3D(FVector(1.0f, 1.0f, 1.0f));
-	BaseBottom->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-
-	BaseTop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseTop"));
-	BaseTop->SetupAttachment(PawnStaticMesh);
-	BaseTop->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
-	BaseTop->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
-	BaseTop->SetRelativeScale3D(FVector(0.85f, 0.85f, 1.0f));
-	BaseTop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BaseMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseMesh"));
+	BaseMesh->SetupAttachment(PawnStaticMesh);
+	BaseMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
+	BaseMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+	BaseMesh->SetRelativeScale3D(FVector(1.0f, 1.0f, 1.0f));
+	BaseMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	BaseMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	BaseMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	CharacterMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("CharacterMesh"));
 	CharacterMesh->SetupAttachment(PawnStaticMesh);
 	CharacterMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 6.0f));
 	CharacterMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
 	CharacterMesh->SetRelativeScale3D(FVector(0.55f, 0.55f, 0.55f));
-	CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CharacterMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	CharacterMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	CharacterMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 }
+
+void AMasterPawn::OnConstruction(const FTransform& Transform) {
+	Super::OnConstruction(Transform);
+
+	if (IsValid(PawnStaticMesh)) {
+		PawnStaticMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		PawnStaticMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		PawnStaticMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
+	if (IsValid(BaseMesh)) {
+		BaseMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		BaseMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		BaseMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
+	if (IsValid(CharacterMesh)) {
+		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		CharacterMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		CharacterMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
+}
+
+void AMasterPawn::PostActorCreated() {
+	Super::PostActorCreated();
+
+	if (HasAnyFlags(RF_Transient)) {
+		return;
+	}
+
+#if WITH_EDITOR
+	SnapToNearestGridCellInEditor(true);
+#endif
+}
+
+#if WITH_EDITOR
+void AMasterPawn::PostEditMove(bool bFinished) {
+	Super::PostEditMove(bFinished);
+
+	if (bFinished) {
+		SnapToNearestGridCellInEditor(true);
+	}
+}
+
+void AMasterPawn::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (GetWorld() && !GetWorld()->IsGameWorld()) {
+		if (!IsValid(GridManager)) {
+			GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
+		}
+
+		if (IsValid(GridManager) && !GridManager->bIsSyncingFromDataAsset) {
+			GridManager->EnsureUniquePlayerTeam(this);
+			SetActorLocationAndRotation(
+				GridManager->GridToWorldLocation(CurrentGridPosition),
+				GridManager->DirectionToWorldRotation(CurrentDirection)
+			);
+			GridManager->RefreshEditorCellSlots(CurrentGridPosition);
+			GridManager->SyncDataAssetFromLevel();
+		}
+	}
+}
+
+void AMasterPawn::Destroyed() {
+	UWorld* World = GetWorld();
+	if (World && !World->IsGameWorld()) {
+		AGridManager* Manager = IsValid(GridManager)
+			? GridManager
+			: Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
+
+		if (IsValid(Manager) && !Manager->bIsSyncingFromDataAsset) {
+			Manager->SyncDataAssetFromLevel(this);
+		}
+	}
+
+	Super::Destroyed();
+}
+
+void AMasterPawn::SnapToNearestGridCellInEditor(bool bSyncDataAsset) {
+	UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld()) {
+		return;
+	}
+
+	if (!IsValid(GridManager)) {
+		GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
+	}
+
+	if (!IsValid(GridManager) || GridManager->bIsSyncingFromDataAsset) {
+		return;
+	}
+
+	GridManager->EnsureUniquePlayerTeam(this);
+
+	FIntVector2 PreviousCell = CurrentGridPosition;
+	FIntVector2 SnappedCell;
+	if (GridManager->WorldToGridLocation(GetActorLocation(), SnappedCell, GridManager->EspaceCells * 0.75f)) {
+		CurrentGridPosition = SnappedCell;
+	}
+
+	CurrentDirection = GridManager->WorldRotationToDirection(GetActorRotation());
+
+	SetActorLocationAndRotation(
+		GridManager->GridToWorldLocation(CurrentGridPosition),
+		GridManager->DirectionToWorldRotation(CurrentDirection)
+	);
+
+	if (PreviousCell != CurrentGridPosition) {
+		GridManager->RefreshEditorCellSlots(PreviousCell);
+	}
+	GridManager->RefreshEditorCellSlots(CurrentGridPosition);
+
+	if (bSyncDataAsset) {
+		GridManager->SyncDataAssetFromLevel();
+	}
+}
+#endif
 
 void AMasterPawn::BeginPlay() {
 	Super::BeginPlay();
+	TargetWorldLocation = GetActorLocation();
+	TargetWorldRotation = GetActorRotation();
+}
+
+void AMasterPawn::Tick(float DeltaSeconds) {
+	Super::Tick(DeltaSeconds);
+
+	FVector CurrentLocation = GetActorLocation();
+	bool bReachedLocation = CurrentLocation.Equals(TargetWorldLocation, 0.5f);
+
+	// 1. Déplacement fluide jusqu'à la case cible sans modifier la rotation
+	if (!bReachedLocation) {
+		FVector NextLocation = FMath::VInterpConstantTo(CurrentLocation, TargetWorldLocation, DeltaSeconds, MoveSpeed);
+		SetActorLocation(NextLocation);
+
+		if (NextLocation.Equals(TargetWorldLocation, 0.5f)) {
+			SetActorLocation(TargetWorldLocation);
+		}
+		return;
+	}
+
+	// 2. Rotation une fois arrivé sur la case cible
+	FRotator CurrentRot = GetActorRotation();
+	FRotator NextRot = FMath::RInterpConstantTo(CurrentRot, TargetWorldRotation, DeltaSeconds, RotationSpeed);
+	SetActorRotation(NextRot);
+
+	if (NextRot.Equals(TargetWorldRotation, 0.5f)) {
+		SetActorRotation(TargetWorldRotation);
+		FinishSmoothMovement();
+	}
+}
+
+void AMasterPawn::UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmediately) {
+	if (!ensure(IsValid(GridManager))) {
+		return;
+	}
+
+	FVector BaseCellWorldLocation = GridManager->GridToWorldLocation(CurrentGridPosition);
+	FVector WorldOffset = GridManager->GetActorTransform().TransformVector(CellOffset);
+	TargetWorldLocation = BaseCellWorldLocation + WorldOffset;
+
+	if (bSnapImmediately) {
+		SetActorLocationAndRotation(TargetWorldLocation, TargetWorldRotation);
+		FinishSmoothMovement();
+		return;
+	}
+
+	if (!GetActorLocation().Equals(TargetWorldLocation, 0.5f) || !GetActorRotation().Equals(TargetWorldRotation, 0.5f)) {
+		bIsMovingSmoothly = true;
+		SetActorTickEnabled(true);
+	}
+}
+
+void AMasterPawn::FinishSmoothMovement() {
+	bool bWasMoving = bIsMovingSmoothly;
+	bIsMovingSmoothly = false;
+	SetActorTickEnabled(false);
+
+	if (bWasMoving) {
+		OnMovementFinished.Broadcast(this);
+	}
+}
+
+void AMasterPawn::ApplyCellSlotOffset(const FVector& LocalSlotOffset, bool bSnapImmediately) {
+	UpdateVisualTarget(LocalSlotOffset, bSnapImmediately);
 }
 
 void AMasterPawn::InitializePawnOnGrid(FIntVector2 StartPosition, EGridDirection StartDirection, AGridManager* Manager) {
 	CurrentGridPosition = StartPosition;
 	GridManager = Manager;
-	SetFacingDirection(StartDirection);
+	CurrentDirection = StartDirection;
+
+	if (!ensure(IsValid(GridManager))) {
+		return;
+	}
+
+	TargetWorldRotation = GridManager->DirectionToWorldRotation(StartDirection);
+	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, true);
 }
 
 void AMasterPawn::ExecutePawnTurn() {}
@@ -69,7 +255,13 @@ void AMasterPawn::SetFacingDirection(EGridDirection NewDirection) {
 	if (!ensure(IsValid(GridManager))) {
 		return;
 	}
-	SetActorRotation(GridManager->DirectionToWorldRotation(NewDirection));
+	TargetWorldRotation = GridManager->DirectionToWorldRotation(NewDirection);
+	if (!GetActorRotation().Equals(TargetWorldRotation, 0.5f)) {
+		bIsMovingSmoothly = true;
+		SetActorTickEnabled(true);
+	}
+
+	OnPawnRotated.Broadcast(this, NewDirection);
 }
 
 void AMasterPawn::TurnAround() {
@@ -90,13 +282,16 @@ bool AMasterPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 		SetFacingDirection(MoveDirection);
 	}
 
-	FVector2D TraversedPathKey = GridManager->GetPathCoordsKey(CurrentGridPosition, TargetCellCoords);
+	FIntVector2 PreviousGridPosition = CurrentGridPosition;
+	FVector2D TraversedPathKey = GridManager->GetPathCoordsKey(PreviousGridPosition, TargetCellCoords);
 	GridManager->TriggerPath(TraversedPathKey, this);
 
 	CurrentGridPosition = TargetCellCoords;
-	SetActorLocation(GridManager->GridToWorldLocation(TargetCellCoords));
+	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, false);
+	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, false);
 
 	GridManager->TriggerCell(TargetCellCoords, this);
+	OnPawnMovedToCell.Broadcast(this, TargetCellCoords);
 
 	return true;
 }
@@ -145,10 +340,15 @@ void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDest
 		return;
 	}
 
+	FIntVector2 PreviousGridPosition = CurrentGridPosition;
 	CurrentGridPosition = TargetCellCoords;
-	SetActorLocation(GridManager->GridToWorldLocation(TargetCellCoords));
+
+	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, true);
+	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, true);
 
 	if (bTriggerDestinationCell) {
 		GridManager->TriggerCell(TargetCellCoords, this);
 	}
+
+	OnPawnMovedToCell.Broadcast(this, TargetCellCoords);
 }
