@@ -16,7 +16,7 @@ void ATeleportCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
 	if (GridManager->ActiveHugoPawn->bIsAttachedToTarget && TargetPosition != CellCoordinates) {
 		GridManager->ActiveHugoPawn->TeleportToCell(TargetPosition, true);
 	}
-	else if (!GridManager->ActiveHugoPawn->bIsAttachedToTarget)
+	else if (!GridManager->ActiveHugoPawn->bIsAttachedToTarget && GridManager->ActiveHugoPawn->CurrentGridPosition == TargetPosition)
 	{
 		GridManager->ActiveHugoPawn->TeleportToCell(CellCoordinates, false);
 	}
