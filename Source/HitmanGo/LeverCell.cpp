@@ -37,7 +37,7 @@ void ALeverCell::SetLinkedDoorsOpen(bool bOpen) {
 
 	for (ADoorPath* Door : LinkedDoors) {
 		if (IsValid(Door)) {
-			Door->SetDoorOpen(bOpen);
+			Door->SetDoorOpen();
 		}
 	}
 }
