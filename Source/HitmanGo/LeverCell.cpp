@@ -15,9 +15,9 @@ void ALeverCell::CollectLinkedDoors() {
 		return;
 	}
 	
-	for (const TPair<FVector2D, AMainPath*>& PathPair : GridManager->RuntimePaths)
+	for (AMainPath* PathPair : GridManager->RuntimePaths)
 	{
-		ADoorPath* Door = Cast<ADoorPath>(PathPair.Value);
+		ADoorPath* Door = Cast<ADoorPath>(PathPair);
 		if (!IsValid(Door)) {
 			continue;
 		}
