@@ -7,9 +7,9 @@ bool ADoorPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 Fro
 	return bIsOpen;
 }
 
-void ADoorPath::SetDoorOpen(bool bOpen) {
-	if (bIsOpen != bOpen) {
-		bIsOpen = bOpen;
-		OnDoorStateChanged(bIsOpen);
+void ADoorPath::SetDoorOpen() {
+	if (!bIsOpen) {
+		bIsOpen = true;
+		OnDoorStateChanged(true);
 	}
 }

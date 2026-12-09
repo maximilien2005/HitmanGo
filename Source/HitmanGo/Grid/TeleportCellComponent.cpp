@@ -1,9 +1,11 @@
 #include "TeleportCellComponent.h"
 #include "GridManager.h"
 #include "Pawns/MasterPawn.h"
+#include "Pawns/PlayerPawn.h"
+#include "Pawns/HugoPawn.h"
 
 bool ATeleportCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {
-	return IsValid(Pawn) && IsValid(GridManager);
+	return (IsValid(Pawn) && IsValid(GridManager) && Pawn->IsA<APlayerPawn>());
 }
 
 void ATeleportCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
@@ -11,7 +13,11 @@ void ATeleportCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
 		return;
 	}
 
-	if (TargetPosition != CellCoordinates) {
-		Pawn->TeleportToCell(TargetPosition, false);
+	if (GridManager->ActiveHugoPawn->bIsAttachedToTarget && TargetPosition != CellCoordinates) {
+		GridManager->ActiveHugoPawn->TeleportToCell(TargetPosition, true);
+	}
+	else if (!GridManager->ActiveHugoPawn->bIsAttachedToTarget)
+	{
+		GridManager->ActiveHugoPawn->TeleportToCell(CellCoordinates, false);
 	}
 }

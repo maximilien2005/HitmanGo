@@ -22,7 +22,7 @@ public:
 	bool bIsOpen = false;
 
 	UFUNCTION(BlueprintCallable)
-	void SetDoorOpen(bool bOpen);
+	void SetDoorOpen();
 
 	UFUNCTION(BlueprintImplementableEvent)
 	void OnDoorStateChanged(bool bOpen);
