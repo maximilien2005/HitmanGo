@@ -3,14 +3,26 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "GridDataAsset.h"
+#include "GridTypes.h"
 #include "GridManager.generated.h"
 
 class AMasterPawn;
 class AEnemyPawn;
 class APlayerPawn;
 class AHugoPawn;
+class AMainCell;
 enum class EPawnTeam : uint8;
+
+// Lien sortant d'une case dans une direction : le chemin emprunté et la case d'arrivée
+struct FPathLink {
+	TWeakObjectPtr<AMainPath> Path;
+	FIntVector2 Target = FIntVector2(0, 0);
+};
+
+// Les 4 liens possibles d'une case, indexés par EGridDirection (Nord, Est, Sud, Ouest)
+struct FCellLinks {
+	FPathLink Directions[4];
+};
 
 UCLASS()
 class HITMANGO_API AGridManager : public AActor {
@@ -35,25 +47,18 @@ private:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	void RegisterLevelGridActors();
-	void CollectLevelMismatches(TArray<FString>& OutMismatches) const;
 	void RegisterLevelPawnsAtBeginPlay();
 	void ClearGrid();
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	AMasterPawn* SpawnEditorLevelPawn(TSubclassOf<AMasterPawn> PawnClass, FIntVector2 CellCoords, EGridDirection Direction, EPawnTeam Team);
-	AMainPath* SpawnEditorPathActor(const FChemainStruct& PathData);
-	AMainCell* SpawnEditorCellActor(TSubclassOf<AMainCell> CellClass, FIntVector2 CellCoords, FIntVector2 TargetPos, bool bIsAutoBaseCell);
-	void ClearEditorLevelActors();
+	AMainPath* SpawnEditorPathActor(const FPathSegment& PathSegment);
 	void RefreshDebugCoords();
 	void ClearDebugCoords();
 #endif
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters")
-	UGridDataAsset* GridData = nullptr;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters")
 	float EspaceCells = 200.0f;
 
@@ -67,7 +72,7 @@ public:
 	TMap<FIntVector2, AMainCell*> RuntimeCells;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
-	TMap<FVector2D, AMainPath*> RuntimePaths;
+	TArray<AMainPath*> RuntimePaths;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
 	AMasterPawn* ActivePlayerPawn = nullptr;
@@ -83,27 +88,27 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
-	TObjectPtr<UGridDataAsset> PreviousGridData = nullptr;
-
-	UPROPERTY(Transient)
-	bool bIsSyncingFromDataAsset = false;
+	bool bIsUpdatingLevel = false;
 
 	UPROPERTY(EditAnywhere, Category = "Editable | Debug")
 	bool bLookCoords = false;
 #endif
 
 #if WITH_EDITOR
-	void ApplyGridDataToLevel();
-	void SyncDataAssetFromLevel(AMasterPawn* IgnoredPawn = nullptr, AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
-	void RefreshAutoBaseCells(const TSet<FIntVector2>& ConnectedCells, const TSet<FIntVector2>& SpecialCells);
-	void CleanupDisconnectedCells(AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
+	// Ajuste les chemins aux cellules et met à jour la forme des cellules (appelé par les cellules et les chemins)
+	void RefreshLevelLayout(AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
 	void EnsureUniquePlayerTeam(AMasterPawn* CandidatePawn);
 	void RefreshEditorCellSlots(FIntVector2 CellCoords);
-#endif
 
-	// Compare le niveau avec le GridData et logue les différences (bouton dans le panneau Détails + appelé au BeginPlay)
-	UFUNCTION(CallInEditor, Category = "Editable | Debug")
-	void CheckLevelMatchesGridData();
+	// Les cases sont la référence : les chemins sont étirés, raccourcis, coupés ou supprimés pour relier les cases.
+	// Retourne true si au moins un chemin a changé.
+	bool ResolvePathsToCells(AMainPath* IgnoredPath = nullptr, AMainCell* IgnoredCell = nullptr);
+	void EnsurePathVisuals();
+
+	// Régénère les tuiles de tous les chemins et la forme des cellules
+	UFUNCTION(CallInEditor, Category = "Editable | Level Tools")
+	void RefreshGridVisuals();
+#endif
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Layout")
 	TArray<AMasterPawn*> GetPawnsOnCell(FIntVector2 CellCoords) const;
@@ -165,6 +170,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Grid Interaction")
 	void TriggerCell(FIntVector2 CellCoords, AMasterPawn* TargetPawn);
 
+	// Déclenche le chemin emprunté entre deux cases reliées (une seule fois, quelle que soit sa longueur)
 	UFUNCTION(BlueprintCallable, Category = "Grid Interaction")
-	void TriggerPath(FVector2D PathCoords, AMasterPawn* TargetPawn);
+	void TriggerPathBetween(FIntVector2 StartCell, FIntVector2 TargetCell, AMasterPawn* TargetPawn);
+
+	// Masque des chemins qui partent de la case : Nord = 1, Est = 2, Sud = 4, Ouest = 8
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
+	uint8 ComputeConnectionMask(FIntVector2 CellCoords) const;
+
+	// Reconstruit la table de liens depuis les acteurs AMainPath du monde
+	void RebuildLinks(AMainPath* IgnoredPath = nullptr);
+
+	// Reconstruit les liens puis adapte le mesh de chaque case à ses chemins (1 à 4)
+	void RefreshCellShapes(AMainPath* IgnoredPath = nullptr);
+
+	TMap<FIntVector2, FCellLinks> Links;
 };

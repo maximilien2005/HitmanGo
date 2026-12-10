@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
-#include "Grid/GridDataAsset.h"
+#include "Grid/GridTypes.h"
 #include "MasterPawn.generated.h"
 
 class USkeletalMeshComponent;
@@ -37,7 +37,6 @@ protected:
 #if WITH_EDITOR
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Destroyed() override;
 #endif
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -95,7 +94,7 @@ public:
 	AGridManager* GridManager = nullptr;
 
 #if WITH_EDITOR
-	void SnapToNearestGridCellInEditor(bool bSyncDataAsset = true);
+	void SnapToNearestGridCellInEditor();
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = "Grid")

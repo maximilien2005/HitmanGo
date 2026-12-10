@@ -64,7 +64,7 @@ void AMasterPawn::PostActorCreated() {
 	}
 
 #if WITH_EDITOR
-	SnapToNearestGridCellInEditor(true);
+	SnapToNearestGridCellInEditor();
 #endif
 }
 
@@ -73,7 +73,7 @@ void AMasterPawn::PostEditMove(bool bFinished) {
 	Super::PostEditMove(bFinished);
 
 	if (bFinished) {
-		SnapToNearestGridCellInEditor(true);
+		SnapToNearestGridCellInEditor();
 	}
 }
 
@@ -85,34 +85,18 @@ void AMasterPawn::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 			GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
 		}
 
-		if (IsValid(GridManager) && !GridManager->bIsSyncingFromDataAsset) {
+		if (IsValid(GridManager) && !GridManager->bIsUpdatingLevel) {
 			GridManager->EnsureUniquePlayerTeam(this);
 			SetActorLocationAndRotation(
 				GridManager->GridToWorldLocation(CurrentGridPosition),
 				GridManager->DirectionToWorldRotation(CurrentDirection)
 			);
 			GridManager->RefreshEditorCellSlots(CurrentGridPosition);
-			GridManager->SyncDataAssetFromLevel();
 		}
 	}
 }
 
-void AMasterPawn::Destroyed() {
-	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld()) {
-		AGridManager* Manager = IsValid(GridManager)
-			? GridManager
-			: Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
-
-		if (IsValid(Manager) && !Manager->bIsSyncingFromDataAsset) {
-			Manager->SyncDataAssetFromLevel(this);
-		}
-	}
-
-	Super::Destroyed();
-}
-
-void AMasterPawn::SnapToNearestGridCellInEditor(bool bSyncDataAsset) {
+void AMasterPawn::SnapToNearestGridCellInEditor() {
 	UWorld* World = GetWorld();
 	if (!World || World->IsGameWorld()) {
 		return;
@@ -122,7 +106,7 @@ void AMasterPawn::SnapToNearestGridCellInEditor(bool bSyncDataAsset) {
 		GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
 	}
 
-	if (!IsValid(GridManager) || GridManager->bIsSyncingFromDataAsset) {
+	if (!IsValid(GridManager) || GridManager->bIsUpdatingLevel) {
 		return;
 	}
 
@@ -145,10 +129,6 @@ void AMasterPawn::SnapToNearestGridCellInEditor(bool bSyncDataAsset) {
 		GridManager->RefreshEditorCellSlots(PreviousCell);
 	}
 	GridManager->RefreshEditorCellSlots(CurrentGridPosition);
-
-	if (bSyncDataAsset) {
-		GridManager->SyncDataAssetFromLevel();
-	}
 }
 #endif
 
@@ -283,8 +263,7 @@ bool AMasterPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 	}
 
 	FIntVector2 PreviousGridPosition = CurrentGridPosition;
-	FVector2D TraversedPathKey = GridManager->GetPathCoordsKey(PreviousGridPosition, TargetCellCoords);
-	GridManager->TriggerPath(TraversedPathKey, this);
+	GridManager->TriggerPathBetween(PreviousGridPosition, TargetCellCoords, this);
 
 	CurrentGridPosition = TargetCellCoords;
 	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, false);
