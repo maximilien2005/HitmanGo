@@ -85,7 +85,7 @@ void AMasterPawn::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 			GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
 		}
 
-		if (IsValid(GridManager) && !GridManager->bIsUpdatingLevel) {
+		if (IsValid(GridManager)) {
 			GridManager->EnsureUniquePlayerTeam(this);
 			SetActorLocationAndRotation(
 				GridManager->GridToWorldLocation(CurrentGridPosition),
@@ -106,7 +106,7 @@ void AMasterPawn::SnapToNearestGridCellInEditor() {
 		GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
 	}
 
-	if (!IsValid(GridManager) || GridManager->bIsUpdatingLevel) {
+	if (!IsValid(GridManager)) {
 		return;
 	}
 
@@ -114,7 +114,7 @@ void AMasterPawn::SnapToNearestGridCellInEditor() {
 
 	FIntVector2 PreviousCell = CurrentGridPosition;
 	FIntVector2 SnappedCell;
-	if (GridManager->WorldToGridLocation(GetActorLocation(), SnappedCell, GridManager->EspaceCells * 0.75f)) {
+	if (GridManager->WorldToGridLocation(GetActorLocation(), SnappedCell, GridManager->EspaceCells * 100.0f)) {
 		CurrentGridPosition = SnappedCell;
 	}
 

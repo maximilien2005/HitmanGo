@@ -11,21 +11,10 @@
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
 
-
 AGridManager::AGridManager() {
 	PrimaryActorTick.bCanEverTick = false;
 
-	Board = CreateDefaultSubobject<USceneComponent>(TEXT("Board"));
-	SetRootComponent(Board);
-
-	Cells = CreateDefaultSubobject<USceneComponent>(TEXT("Cells"));
-	Cells->SetupAttachment(Board);
-
-	Paths = CreateDefaultSubobject<USceneComponent>(TEXT("Paths"));
-	Paths->SetupAttachment(Board);
-
 	HighlightInstancedMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HighlightInstancedMesh"));
-	HighlightInstancedMesh->SetupAttachment(Cells);
 	HighlightInstancedMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
@@ -38,7 +27,6 @@ void AGridManager::OnConstruction(const FTransform& Transform) {
 
 #if WITH_EDITOR
 	RefreshDebugCoords();
-	EnsurePathVisuals();
 #endif
 }
 
@@ -55,8 +43,6 @@ void AGridManager::BeginPlay() {
 	RegisterLevelPawnsAtBeginPlay();
 }
 
-// La grille est construite dans l'éditeur et sauvegardée dans le niveau :
-// en jeu on ne construit rien, on enregistre seulement les acteurs déjà présents.
 void AGridManager::RegisterLevelGridActors() {
 	UWorld* World = GetWorld();
 	if (!World) {
@@ -68,71 +54,73 @@ void AGridManager::RegisterLevelGridActors() {
 
 	for (TActorIterator<AMainCell> CellIterator(World); CellIterator; ++CellIterator) {
 		AMainCell* CellActor = *CellIterator;
-		if (!IsValid(CellActor)) {
+		if (!IsValid(CellActor) || CellActor->IsActorBeingDestroyed()) {
 			continue;
 		}
 
-		CellActor->GridManager = this;
+		FIntVector2 SnappedCoords = CellActor->CellCoordinates;
+		if (WorldToGridLocation(CellActor->GetActorLocation(), SnappedCoords, EspaceCells * 100.0f)) {
+			SnappedCoords = CellActor->CellCoordinates;
+		}
+		CellActor->InitializeCell(this, CellActor->CellCoordinates);
 		if (CellActor->GetAttachParentActor() != this) {
 			CellActor->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
 		}
 		RuntimeCells.Add(CellActor->CellCoordinates, CellActor);
 	}
 
-	// Un chemin doit avoir une case à chacune de ses deux extrémités, sinon il est détruit
-	TSet<FIntVector2> ConnectedCellCoordinates;
-	TArray<AMainPath*> DanglingPaths;
-
+	TArray<AMainPath*> InitialPaths;
 	for (TActorIterator<AMainPath> PathIterator(World); PathIterator; ++PathIterator) {
 		AMainPath* PathActor = *PathIterator;
-		if (!IsValid(PathActor)) {
+		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed()) {
+			InitialPaths.Add(PathActor);
+		}
+	}
+
+	for (AMainPath* PathActor : InitialPaths) {
+		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed()) {
+			PathActor->GridManager = this;
+			PathActor->ResolvePathConnections();
+		}
+	}
+
+	TArray<AMainPath*> DanglingPaths;
+	for (TActorIterator<AMainPath> PathIterator(World); PathIterator; ++PathIterator) {
+		AMainPath* PathActor = *PathIterator;
+		if (!IsValid(PathActor) || PathActor->IsActorBeingDestroyed()) {
 			continue;
 		}
 
-		FPathSegment PathSegment;
-		PathSegment.GridCellPositionA = PathActor->GridCellPositionA;
-		PathSegment.GridCellPositionB = PathActor->GridCellPositionB;
-
-		const bool bHasBothCells = RuntimeCells.Contains(PathSegment.GridCellPositionA) && RuntimeCells.Contains(PathSegment.GridCellPositionB);
-		if (!PathSegment.IsValidSegment() || !bHasBothCells) {
+		if (!PathActor->IsLinkedToTwoCells()) {
 			DanglingPaths.Add(PathActor);
 			continue;
 		}
 
-		PathActor->GridManager = this;
 		if (PathActor->GetAttachParentActor() != this) {
 			PathActor->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
 		}
-
-		// Les tuiles sont transitoires : on les régénère (sans déplacer l'acteur)
-		PathActor->RebuildSegments();
 		RuntimePaths.Add(PathActor);
-
-		ConnectedCellCoordinates.Add(PathSegment.GridCellPositionA);
-		ConnectedCellCoordinates.Add(PathSegment.GridCellPositionB);
 	}
 
 	for (AMainPath* DanglingPath : DanglingPaths) {
-		UE_LOG(LogHitmanGo, Warning, TEXT("Chemin %s détruit : il ne relie pas deux cases."), *GetNameSafe(DanglingPath));
+		UE_LOG(LogHitmanGo, Warning, TEXT("Chemin %s détruit : il ne relie pas deux cellules."), *GetNameSafe(DanglingPath));
 		DanglingPath->Destroy();
 	}
 
-	// Une case qui n'est reliée à aucun chemin est détruite
 	TArray<AMainCell*> OrphanCells;
 	for (const TPair<FIntVector2, AMainCell*>& CellPair : RuntimeCells) {
-		if (!ConnectedCellCoordinates.Contains(CellPair.Key)) {
-			OrphanCells.Add(CellPair.Value);
+		AMainCell* CellActor = CellPair.Value;
+		CellActor->RemoveInvalidLinks();
+		if (!CellActor->HasAnyPath()) {
+			OrphanCells.Add(CellActor);
 		}
 	}
 
 	for (AMainCell* OrphanCell : OrphanCells) {
-		UE_LOG(LogHitmanGo, Warning, TEXT("Case (%d, %d) détruite : aucun chemin n'y arrive."), OrphanCell->CellCoordinates.X, OrphanCell->CellCoordinates.Y);
+		UE_LOG(LogHitmanGo, Warning, TEXT("Cellule (%d, %d) détruite : aucun chemin n'y arrive."), OrphanCell->CellCoordinates.X, OrphanCell->CellCoordinates.Y);
 		RuntimeCells.Remove(OrphanCell->CellCoordinates);
 		OrphanCell->Destroy();
 	}
-
-	// Table de liens (case -> direction -> chemin / case d'arrivée) + forme des cases
-	RefreshCellShapes();
 }
 
 void AGridManager::RegisterLevelPawnsAtBeginPlay() {
@@ -156,7 +144,7 @@ void AGridManager::RegisterLevelPawnsAtBeginPlay() {
 		}
 
 		FIntVector2 SnappedCell;
-		if (WorldToGridLocation(PawnItem->GetActorLocation(), SnappedCell, EspaceCells * 0.75f)) {
+		if (WorldToGridLocation(PawnItem->GetActorLocation(), SnappedCell, EspaceCells * 100.0f)) {
 			PawnItem->CurrentGridPosition = SnappedCell;
 		}
 
@@ -200,290 +188,65 @@ void AGridManager::RegisterLevelPawnsAtBeginPlay() {
 void AGridManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, bLookCoords) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, EspaceCells)) {
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, bLookCoords)) {
 		RefreshDebugCoords();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, EspaceCells)) {
+		RefreshAllGridPositionsInEditor();
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-AMainPath* AGridManager::SpawnEditorPathActor(const FPathSegment& PathData) {
-	UWorld* World = GetWorld();
-	if (!World) {
-		return nullptr;
-	}
-
-	TSubclassOf<AMainPath> PathClass = AMainPath::StaticClass();
-	if (PathData.SpecialPathClass) {
-		PathClass = PathData.SpecialPathClass;
-	}
-
-	const FVector2D MiddleCoordinates((PathData.GridCellPositionA.X + PathData.GridCellPositionB.X) * 0.5f, (PathData.GridCellPositionA.Y + PathData.GridCellPositionB.Y) * 0.5f);
-	const FVector LocalPosition(MiddleCoordinates.X * EspaceCells, MiddleCoordinates.Y * EspaceCells, 0.0f);
-
-	// Acteur au milieu du chemin, rotation de la grille : les tuiles portent l'orientation (voir AMainPath::RebuildSegments)
-	FTransform SpawnTransform(GetActorQuat(), GetActorTransform().TransformPosition(LocalPosition));
-
-	AMainPath* SpawnedPath = World->SpawnActorDeferred<AMainPath>(
-		PathClass,
-		SpawnTransform,
-		this,
-		nullptr,
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn
-	);
-
-	if (IsValid(SpawnedPath)) {
-		SpawnedPath->GridManager = this;
-		SpawnedPath->PathCoordinates = MiddleCoordinates;
-		SpawnedPath->GridCellPositionA = PathData.GridCellPositionA;
-		SpawnedPath->GridCellPositionB = PathData.GridCellPositionB;
-		SpawnedPath->FinishSpawning(SpawnTransform);
-		SpawnedPath->AttachToActor(this, FAttachmentTransformRules::KeepRelativeTransform);
-		SpawnedPath->ApplyEndpoints(PathData.GridCellPositionA, PathData.GridCellPositionB);
-	}
-
-	return SpawnedPath;
-}
-
-bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* IgnoredCell) {
+void AGridManager::RefreshAllGridPositionsInEditor() {
 	UWorld* World = GetWorld();
 	if (!World || World->IsGameWorld()) {
-		return false;
+		return;
 	}
 
-	TSet<FIntVector2> CellCoordinatesSet;
-	for (TActorIterator<AMainCell> Iterator(World); Iterator; ++Iterator) {
-		AMainCell* CellActor = *Iterator;
-		if (IsValid(CellActor) && CellActor != IgnoredCell && !CellActor->IsActorBeingDestroyed()) {
-			CellCoordinatesSet.Add(CellActor->CellCoordinates);
-		}
-	}
-
-	TArray<AMainPath*> PathActors;
-	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
-		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed()) {
-			PathActors.Add(PathActor);
+	TSet<FIntVector2> OccupiedCells;
+	for (TActorIterator<AMainCell> CellIt(World); CellIt; ++CellIt) {
+		AMainCell* CellActor = *CellIt;
+		if (IsValid(CellActor) && !CellActor->IsActorBeingDestroyed()) {
+			CellActor->SetActorLocation(GridToWorldLocation(CellActor->CellCoordinates));
 		}
 	}
 
-	const int32 MaximumSearchDistance = 256;
-
-	TArray<TArray<FPathSegment>> PiecesPerPath;
-	TArray<bool> IsUnchangedPerPath;
-
-	for (AMainPath* PathActor : PathActors) {
-		TArray<FPathSegment> Pieces;
-		bool bUnchanged = false;
-
-		TSubclassOf<AMainPath> PathClass = nullptr;
-		if (PathActor->GetClass() != AMainPath::StaticClass()) {
-			PathClass = PathActor->GetClass();
-		}
-
-		FPathSegment CurrentSegment;
-		CurrentSegment.GridCellPositionA = PathActor->GridCellPositionA;
-		CurrentSegment.GridCellPositionB = PathActor->GridCellPositionB;
-		CurrentSegment.SpecialPathClass = PathClass;
-
-		if (!CurrentSegment.IsValidSegment()) {
-			Pieces.Add(CurrentSegment);
-			PiecesPerPath.Add(Pieces);
-			IsUnchangedPerPath.Add(true);
-			continue;
-		}
-
-		const bool bVaryingY = (CurrentSegment.GridCellPositionA.X == CurrentSegment.GridCellPositionB.X);
-		int32 FixedValue = 0;
-		int32 LowValue = 0;
-		int32 HighValue = 0;
-		if (bVaryingY) {
-			FixedValue = CurrentSegment.GridCellPositionA.X;
-			LowValue = FMath::Min(CurrentSegment.GridCellPositionA.Y, CurrentSegment.GridCellPositionB.Y);
-			HighValue = FMath::Max(CurrentSegment.GridCellPositionA.Y, CurrentSegment.GridCellPositionB.Y);
-		}
-		else {
-			FixedValue = CurrentSegment.GridCellPositionA.Y;
-			LowValue = FMath::Min(CurrentSegment.GridCellPositionA.X, CurrentSegment.GridCellPositionB.X);
-			HighValue = FMath::Max(CurrentSegment.GridCellPositionA.X, CurrentSegment.GridCellPositionB.X);
-		}
-
-		auto MakeCell = [bVaryingY, FixedValue](int32 Value) {
-			if (bVaryingY) {
-				return FIntVector2(FixedValue, Value);
-			}
-			return FIntVector2(Value, FixedValue);
-		};
-
-		auto HasCell = [&MakeCell, &CellCoordinatesSet](int32 Value) {
-			return CellCoordinatesSet.Contains(MakeCell(Value));
-		};
-
-		// Une extrémité sans cellule cherche la cellule la plus proche : d'abord vers l'extérieur, puis vers l'intérieur
-		int32 NewLowValue = LowValue;
-		bool bLowFound = HasCell(LowValue);
-		for (int32 Distance = 1; !bLowFound && Distance <= MaximumSearchDistance; ++Distance) {
-			if (HasCell(LowValue - Distance)) {
-				NewLowValue = LowValue - Distance;
-				bLowFound = true;
-			}
-		}
-		for (int32 Value = LowValue + 1; !bLowFound && Value < HighValue; ++Value) {
-			if (HasCell(Value)) {
-				NewLowValue = Value;
-				bLowFound = true;
-			}
-		}
-
-		int32 NewHighValue = HighValue;
-		bool bHighFound = HasCell(HighValue);
-		for (int32 Distance = 1; !bHighFound && Distance <= MaximumSearchDistance; ++Distance) {
-			if (HasCell(HighValue + Distance)) {
-				NewHighValue = HighValue + Distance;
-				bHighFound = true;
-			}
-		}
-		for (int32 Value = HighValue - 1; !bHighFound && Value > LowValue; --Value) {
-			if (HasCell(Value)) {
-				NewHighValue = Value;
-				bHighFound = true;
-			}
-		}
-
-		// Pas de paire de cellules : le chemin garde sa taille de base (une case) autour de son centre.
-		// Il sera détruit au BeginPlay s'il ne relie toujours pas deux cellules.
-		if (!bLowFound || !bHighFound || NewHighValue <= NewLowValue) {
-			const int32 CenterValue = FMath::FloorToInt((LowValue + HighValue) * 0.5f);
-
-			FPathSegment BasicPiece;
-			BasicPiece.GridCellPositionA = MakeCell(CenterValue - 1);
-			BasicPiece.GridCellPositionB = MakeCell(CenterValue + 1);
-			BasicPiece.SpecialPathClass = PathClass;
-			Pieces.Add(BasicPiece);
-
-			PiecesPerPath.Add(Pieces);
-			IsUnchangedPerPath.Add(BasicPiece.MakeKey() == CurrentSegment.MakeKey());
-			continue;
-		}
-
-		// Chaque cellule rencontrée entre les deux extrémités coupe le chemin
-		int32 PieceStartValue = NewLowValue;
-		for (int32 Value = NewLowValue + 1; Value <= NewHighValue; ++Value) {
-			if (HasCell(Value)) {
-				FPathSegment Piece;
-				Piece.GridCellPositionA = MakeCell(PieceStartValue);
-				Piece.GridCellPositionB = MakeCell(Value);
-				Piece.SpecialPathClass = PathClass;
-				Pieces.Add(Piece);
-				PieceStartValue = Value;
-			}
-		}
-
-		if (Pieces.Num() == 1 && Pieces[0].MakeKey() == CurrentSegment.MakeKey()) {
-			bUnchanged = true;
-		}
-
-		PiecesPerPath.Add(Pieces);
-		IsUnchangedPerPath.Add(bUnchanged);
-	}
-
-	// Les chemins inchangés sont prioritaires : un doublon créé par un étirement est refusé
-	TArray<FPathSegment> AcceptedSegments;
-	for (int32 PathIndex = 0; PathIndex < PathActors.Num(); ++PathIndex) {
-		if (IsUnchangedPerPath[PathIndex]) {
-			FPathSegment ExistingSegment;
-			ExistingSegment.GridCellPositionA = PathActors[PathIndex]->GridCellPositionA;
-			ExistingSegment.GridCellPositionB = PathActors[PathIndex]->GridCellPositionB;
-			AcceptedSegments.Add(ExistingSegment);
+	for (TActorIterator<AMasterPawn> PawnIt(World); PawnIt; ++PawnIt) {
+		AMasterPawn* PawnActor = *PawnIt;
+		if (IsValid(PawnActor) && !PawnActor->IsActorBeingDestroyed()) {
+			PawnActor->SetActorLocationAndRotation(
+				GridToWorldLocation(PawnActor->CurrentGridPosition),
+				DirectionToWorldRotation(PawnActor->CurrentDirection)
+			);
+			OccupiedCells.Add(PawnActor->CurrentGridPosition);
 		}
 	}
 
-	bool bChangedAny = false;
-	TGuardValue<bool> SyncGuard(bIsUpdatingLevel, true);
+	for (const FIntVector2& CellCoords : OccupiedCells) {
+		RefreshEditorCellSlots(CellCoords);
+	}
 
-	for (int32 PathIndex = 0; PathIndex < PathActors.Num(); ++PathIndex) {
-		if (IsUnchangedPerPath[PathIndex]) {
-			continue;
-		}
-
-		AMainPath* ChangedPath = PathActors[PathIndex];
-		bool bPathReused = false;
-
-		for (const FPathSegment& Piece : PiecesPerPath[PathIndex]) {
-			bool bOverlaps = false;
-			for (const FPathSegment& AcceptedSegment : AcceptedSegments) {
-				if (Piece.OverlapsWith(AcceptedSegment)) {
-					bOverlaps = true;
-					break;
-				}
-			}
-			if (bOverlaps) {
-				continue;
-			}
-
-			AcceptedSegments.Add(Piece);
-
-			if (!bPathReused) {
-				ChangedPath->ApplyEndpoints(Piece.GridCellPositionA, Piece.GridCellPositionB);
-				bPathReused = true;
+	for (TActorIterator<AMainPath> PathIt(World); PathIt; ++PathIt) {
+		AMainPath* PathActor = *PathIt;
+		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed()) {
+			if (PathActor->IsLinkedToTwoCells()) {
+				PathActor->RebuildSegments();
 			}
 			else {
-				SpawnEditorPathActor(Piece);
+				FVector LocalPos = GetActorTransform().InverseTransformPosition(PathActor->GetActorLocation());
+				float HalfStep = EspaceCells * 0.5f;
+				if (HalfStep > 0.0f) {
+					LocalPos.X = FMath::RoundToFloat(LocalPos.X / HalfStep) * HalfStep;
+					LocalPos.Y = FMath::RoundToFloat(LocalPos.Y / HalfStep) * HalfStep;
+					LocalPos.Z = 0.0f;
+					PathActor->SetActorLocation(GetActorTransform().TransformPosition(LocalPos));
+				}
 			}
 		}
-
-		if (!bPathReused) {
-			ChangedPath->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-			World->DestroyActor(ChangedPath);
-		}
-		bChangedAny = true;
 	}
 
-	return bChangedAny;
-}
-
-// Les tuiles sont transitoires : régénère celles qui manquent (chargement du niveau)
-void AGridManager::EnsurePathVisuals() {
-	UWorld* World = GetWorld();
-	if (!World || World->IsGameWorld()) {
-		return;
-	}
-
-	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
-		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed() && PathActor->SegmentComponents.Num() == 0) {
-			PathActor->GridManager = this;
-			PathActor->RebuildSegments();
-		}
-	}
-}
-
-void AGridManager::RefreshGridVisuals() {
-	UWorld* World = GetWorld();
-	if (!World || World->IsGameWorld()) {
-		return;
-	}
-
-	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
-		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed()) {
-			PathActor->GridManager = this;
-			PathActor->ApplyEndpoints(PathActor->GridCellPositionA, PathActor->GridCellPositionB);
-		}
-	}
-
-	RefreshCellShapes();
-}
-
-void AGridManager::RefreshLevelLayout(AMainPath* IgnoredPath, AMainCell* IgnoredCell) {
-	UWorld* World = GetWorld();
-	if (!World || World->IsGameWorld() || bIsUpdatingLevel) {
-		return;
-	}
-
-	ResolvePathsToCells(IgnoredPath, IgnoredCell);
-	RefreshCellShapes(IgnoredPath);
+	RefreshDebugCoords();
 }
 
 void AGridManager::EnsureUniquePlayerTeam(AMasterPawn* CandidatePawn) {
@@ -639,13 +402,6 @@ void AGridManager::RefreshCellPawnOffsets(FIntVector2 CellCoords, bool bSnapImme
 	}
 }
 
-void AGridManager::ClearGrid() {
-	HighlightInstancedMesh->ClearInstances();
-	RuntimeCells.Empty();
-	RuntimePaths.Empty();
-	Links.Reset();
-}
-
 #if WITH_EDITOR
 void AGridManager::ClearDebugCoords() {
 	if (UWorld* World = GetWorld()) {
@@ -687,13 +443,6 @@ void AGridManager::RefreshDebugCoords() {
 }
 #endif
 
-FVector2D AGridManager::GetPathCoordsKey(FIntVector2 GridCellPositionA, FIntVector2 GridCellPositionB) const {
-	return FVector2D(
-		(GridCellPositionA.X + GridCellPositionB.X) / 2.0f,
-		(GridCellPositionA.Y + GridCellPositionB.Y) / 2.0f
-	);
-}
-
 FVector AGridManager::GridToWorldLocation(FIntVector2 CellCoords) const {
 	return GetActorTransform().TransformPosition(GridToLocalLocation(CellCoords));
 }
@@ -722,20 +471,34 @@ bool AGridManager::WorldToGridLocation(FVector WorldLocation, FIntVector2& OutCe
 	return false;
 }
 
+AMainCell* AGridManager::GetCellAt(FIntVector2 CellCoordinates) const {
+	AMainCell* const* FoundCell = RuntimeCells.Find(CellCoordinates);
+	if (FoundCell && IsValid(*FoundCell)) {
+		return *FoundCell;
+	}
+	return nullptr;
+}
+
+AMainCell* AGridManager::GetCellFromWorldLocation(FVector WorldLocation) const {
+	FIntVector2 CellCoordinates;
+	if (!WorldToGridLocation(WorldLocation, CellCoordinates, EspaceCells * 0.75f)) {
+		return nullptr;
+	}
+	return GetCellAt(CellCoordinates);
+}
+
 AMainPath* AGridManager::GetSpecialPathBetween(FIntVector2 CellA, FIntVector2 CellB) const {
+	AMainCell* FirstCell = GetCellAt(CellA);
+	AMainCell* SecondCell = GetCellAt(CellB);
+
 	EGridDirection Direction;
-	if (!GetDirectionBetweenCells(CellA, CellB, Direction)) {
+	if (!IsValid(FirstCell) || !IsValid(SecondCell) || !GetDirectionBetweenCells(CellA, CellB, Direction)) {
 		return nullptr;
 	}
 
-	const FCellLinks* CellLinks = Links.Find(CellA);
-	if (!CellLinks) {
-		return nullptr;
-	}
-
-	const FPathLink& Link = CellLinks->Directions[static_cast<int32>(Direction)];
-	if (Link.Path.IsValid() && Link.Target == CellB) {
-		return Link.Path.Get();
+	AMainPath* PathActor = FirstCell->GetPathInDirection(Direction);
+	if (IsValid(PathActor) && PathActor->GetOtherCell(FirstCell) == SecondCell) {
+		return PathActor;
 	}
 	return nullptr;
 }
@@ -766,7 +529,6 @@ TArray<FIntVector2> AGridManager::GetConnectedCells(FIntVector2 PositionCheck, A
 	return OutConnectedCells;
 }
 
-// Deux cases sont reliées si elles sont alignées sur un axe : la direction est celle de cet axe
 bool AGridManager::GetDirectionBetweenCells(FIntVector2 StartCell, FIntVector2 TargetCell, EGridDirection& OutDirection) const {
 	const int32 DeltaX = TargetCell.X - StartCell.X;
 	const int32 DeltaY = TargetCell.Y - StartCell.Y;
@@ -790,20 +552,23 @@ bool AGridManager::GetDirectionBetweenCells(FIntVector2 StartCell, FIntVector2 T
 	return true;
 }
 
-// Le voisin dans une direction est la case au bout du chemin qui part de cette case, à distance quelconque
 bool AGridManager::CanMoveInDirection(FIntVector2 StartCell, EGridDirection Direction, AActor* MovingActor, FIntVector2& OutTargetCell) const {
-	const FCellLinks* CellLinks = Links.Find(StartCell);
-	if (!CellLinks) {
+	AMainCell* StartCellActor = GetCellAt(StartCell);
+	if (!IsValid(StartCellActor)) {
 		return false;
 	}
 
-	const FPathLink& Link = CellLinks->Directions[static_cast<int32>(Direction)];
-	AMainPath* PathActor = Link.Path.Get();
-	if (!IsValid(PathActor) || !PathActor->IsPraticable(MovingActor, StartCell)) {
+	AMainPath* PathActor = StartCellActor->GetPathInDirection(Direction);
+	if (!IsValid(PathActor)) {
 		return false;
 	}
 
-	OutTargetCell = Link.Target;
+	AMainCell* DestinationCell = PathActor->GetDestinationCell(StartCellActor, MovingActor);
+	if (!IsValid(DestinationCell)) {
+		return false;
+	}
+
+	OutTargetCell = DestinationCell->CellCoordinates;
 	return true;
 }
 
@@ -917,68 +682,7 @@ void AGridManager::TriggerPathBetween(FIntVector2 StartCell, FIntVector2 TargetC
 
 	AMainPath* PathActor = GetSpecialPathBetween(StartCell, TargetCell);
 	if (IsValid(PathActor)) {
-		PathActor->ExecutePathLogic(TargetPawn, PathActor->PathCoordinates);
-	}
-}
-
-void AGridManager::RebuildLinks(AMainPath* IgnoredPath) {
-	Links.Reset();
-
-	UWorld* World = GetWorld();
-	if (!World) {
-		return;
-	}
-
-	auto AddLink = [this](FIntVector2 From, EGridDirection Direction, AMainPath* PathActor, FIntVector2 To) {
-		FPathLink& Link = Links.FindOrAdd(From).Directions[static_cast<int32>(Direction)];
-		if (Link.Path.IsValid() && Link.Path.Get() != PathActor) {
-			UE_LOG(LogHitmanGo, Warning, TEXT("Deux chemins partent de (%d, %d) dans la même direction : %s et %s"),
-				From.X, From.Y, *GetNameSafe(Link.Path.Get()), *GetNameSafe(PathActor));
-		}
-		Link.Path = PathActor;
-		Link.Target = To;
-	};
-
-	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
-		AMainPath* PathActor = *Iterator;
-		if (!IsValid(PathActor) || PathActor == IgnoredPath || PathActor->IsActorBeingDestroyed()) {
-			continue;
-		}
-
-		EGridDirection Direction;
-		if (!GetDirectionBetweenCells(PathActor->GridCellPositionA, PathActor->GridCellPositionB, Direction)) {
-			continue;
-		}
-
-		AddLink(PathActor->GridCellPositionA, Direction, PathActor, PathActor->GridCellPositionB);
-		AddLink(PathActor->GridCellPositionB, GetOppositeDirection(Direction), PathActor, PathActor->GridCellPositionA);
-	}
-}
-
-uint8 AGridManager::ComputeConnectionMask(FIntVector2 CellCoords) const {
-	uint8 Mask = 0;
-	if (const FCellLinks* CellLinks = Links.Find(CellCoords)) {
-		for (int32 Index = 0; Index < 4; ++Index) {
-			if (CellLinks->Directions[Index].Path.IsValid()) {
-				Mask |= static_cast<uint8>(1 << Index);
-			}
-		}
-	}
-	return Mask;
-}
-
-void AGridManager::RefreshCellShapes(AMainPath* IgnoredPath) {
-	RebuildLinks(IgnoredPath);
-
-	UWorld* World = GetWorld();
-	if (!World) {
-		return;
-	}
-
-	for (TActorIterator<AMainCell> Iterator(World); Iterator; ++Iterator) {
-		AMainCell* CellActor = *Iterator;
-		if (IsValid(CellActor) && !CellActor->IsActorBeingDestroyed()) {
-			CellActor->ApplyConnectionMask(ComputeConnectionMask(CellActor->CellCoordinates));
-		}
+		const FVector2D MiddleCoordinates((StartCell.X + TargetCell.X) * 0.5f, (StartCell.Y + TargetCell.Y) * 0.5f);
+		PathActor->ExecutePathLogic(TargetPawn, MiddleCoordinates);
 	}
 }

@@ -2,23 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GridTypes.h"
 #include "MainCellComponent.generated.h"
 
 class AGridManager;
+class AMainPath;
 class AMasterPawn;
-class UStaticMesh;
-
-// Forme d'une case selon le nombre et la disposition des chemins qui y arrivent
-UENUM(BlueprintType)
-enum class ECellShape : uint8 {
-	Isolated,   // aucun chemin
-	DeadEnd,    // 1 chemin
-	Straight,   // 2 chemins opposés
-	Corner,     // 2 chemins perpendiculaires
-	TJunction,  // 3 chemins
-	Cross       // 4 chemins
-};
-
+class UStaticMeshComponent;
 
 UCLASS(Blueprintable)
 class HITMANGO_API AMainCell : public AActor {
@@ -36,26 +26,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid")
 	FIntVector2 CellCoordinates = FIntVector2(0, 0);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid")
-	FIntVector2 TargetPosition = FIntVector2(0, 0);
-
-	UPROPERTY(Transient)
-	bool bIsBeingPlaced = false;
-
-	// Meshes par forme, modélisés dans leur orientation de base :
-	// DeadEnd = ouvert au Nord (+X), Straight = Nord-Sud, Corner = Nord-Est, TJunction = fermé au Sud, Cross = 4 côtés.
-	// Laisser vide pour garder le mesh par défaut (cases spéciales : End, Teleport...)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cell Shapes")
-	TMap<ECellShape, TObjectPtr<UStaticMesh>> ShapeMeshes;
-
-	// Masque des chemins connectés : Nord = 1, Est = 2, Sud = 4, Ouest = 8
+	// Le chemin qui part de cette cellule dans chaque direction (rempli automatiquement par les chemins)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Grid")
-	uint8 ConnectionMask = 0;
-
-	void ApplyConnectionMask(uint8 NewMask);
+	TMap<EGridDirection, AMainPath*> CellLinks;
 
 	UFUNCTION(BlueprintCallable, Category = "Grid")
-	virtual void InitializeCell(AGridManager* InGridManager, FIntVector2 InCoords);
+	void InitializeCell(AGridManager* InGridManager, FIntVector2 InCoords);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
+	AMainPath* GetPathInDirection(EGridDirection Direction) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Grid")
+	void SetPathInDirection(EGridDirection Direction, AMainPath* PathActor);
+
+	UFUNCTION(BlueprintCallable, Category = "Grid")
+	void RemovePath(const AMainPath* PathActor);
+
+	UFUNCTION(BlueprintCallable, Category = "Grid")
+	void RemoveInvalidLinks();
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
+	bool ContainsPath(const AMainPath* PathActor) const;
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
+	bool HasAnyPath() const;
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Grid Interaction")
 	bool CanBeActivatedBy(AMasterPawn* Pawn);
@@ -72,7 +66,10 @@ protected:
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void Destroyed() override;
+#endif
 
-	void SnapToNearestCellInEditor(bool bRefreshLayout = true);
+public:
+#if WITH_EDITOR
+	void SnapToNearestCellInEditor();
 #endif
 };

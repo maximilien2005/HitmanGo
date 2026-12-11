@@ -1,16 +1,16 @@
 #include "MainCellComponent.h"
 #include "GridManager.h"
+#include "MainPathComponent.h"
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "EngineUtils.h"
 
 AMainCell::AMainCell() {
 	PrimaryActorTick.bCanEverTick = false;
 
 	CellMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CellMesh"));
 	SetRootComponent(CellMesh);
-	// Le mesh et la rotation changent selon les chemins connectés (y compris au runtime)
-	CellMesh->SetMobility(EComponentMobility::Movable);
 	CellMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	CellMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	CellMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -21,51 +21,74 @@ void AMainCell::InitializeCell(AGridManager* InGridManager, FIntVector2 InCoords
 	CellCoordinates = InCoords;
 }
 
-// Faire tourner un masque d'un quart de tour horaire : Nord -> Est -> Sud -> Ouest -> Nord
-static uint8 RotateMaskClockwise(uint8 Mask) {
-	return static_cast<uint8>(((Mask << 1) | (Mask >> 3)) & 0xF);
+AMainPath* AMainCell::GetPathInDirection(EGridDirection Direction) const {
+	AMainPath* const* FoundPath = CellLinks.Find(Direction);
+	if (FoundPath && IsValid(*FoundPath)) {
+		return *FoundPath;
+	}
+	return nullptr;
 }
 
-void AMainCell::ApplyConnectionMask(uint8 NewMask) {
-	ConnectionMask = NewMask;
+void AMainCell::SetPathInDirection(EGridDirection Direction, AMainPath* PathActor) {
+#if WITH_EDITOR
+	Modify();
+#endif
+	if (IsValid(PathActor)) {
+		CellLinks.Add(Direction, PathActor);
+	}
+	else {
+		CellLinks.Remove(Direction);
+	}
+}
 
-	if (ShapeMeshes.Num() == 0 || !IsValid(CellMesh)) {
+void AMainCell::RemovePath(const AMainPath* PathActor) {
+	TArray<EGridDirection> DirectionsToRemove;
+	for (const TPair<EGridDirection, AMainPath*>& LinkPair : CellLinks) {
+		if (LinkPair.Value == PathActor) {
+			DirectionsToRemove.Add(LinkPair.Key);
+		}
+	}
+
+	if (DirectionsToRemove.Num() == 0) {
 		return;
 	}
 
-	struct FShapeDefinition {
-		ECellShape Shape;
-		uint8 BaseMask;
-	};
-	static const FShapeDefinition Definitions[] = {
-		{ ECellShape::Isolated,  0b0000 },
-		{ ECellShape::DeadEnd,   0b0001 },
-		{ ECellShape::Straight,  0b0101 },
-		{ ECellShape::Corner,    0b0011 },
-		{ ECellShape::TJunction, 0b1011 },
-		{ ECellShape::Cross,     0b1111 },
-	};
+#if WITH_EDITOR
+	Modify();
+#endif
+	for (EGridDirection Direction : DirectionsToRemove) {
+		CellLinks.Remove(Direction);
+	}
+}
 
-	for (const FShapeDefinition& Definition : Definitions) {
-		uint8 RotatedMask = Definition.BaseMask;
-		for (int32 Quarter = 0; Quarter < 4; ++Quarter) {
-			if (RotatedMask == NewMask) {
-				const TObjectPtr<UStaticMesh>* Mesh = ShapeMeshes.Find(Definition.Shape);
-				if (Mesh && *Mesh) {
-					CellMesh->SetStaticMesh(*Mesh);
-
-					// Un yaw positif tourne Nord (+X) vers Est (+Y), comme l'ordre de EGridDirection
-					FQuat GridRotation = FQuat::Identity;
-					if (IsValid(GridManager)) {
-						GridRotation = GridManager->GetActorQuat();
-					}
-					SetActorRotation(GridRotation * FRotator(0.0f, 90.0f * Quarter, 0.0f).Quaternion());
-				}
-				return;
-			}
-			RotatedMask = RotateMaskClockwise(RotatedMask);
+void AMainCell::RemoveInvalidLinks() {
+	TArray<EGridDirection> DirectionsToRemove;
+	for (const TPair<EGridDirection, AMainPath*>& LinkPair : CellLinks) {
+		if (!IsValid(LinkPair.Value) || LinkPair.Value->IsActorBeingDestroyed()) {
+			DirectionsToRemove.Add(LinkPair.Key);
 		}
 	}
+	for (EGridDirection Direction : DirectionsToRemove) {
+		CellLinks.Remove(Direction);
+	}
+}
+
+bool AMainCell::ContainsPath(const AMainPath* PathActor) const {
+	for (const TPair<EGridDirection, AMainPath*>& LinkPair : CellLinks) {
+		if (LinkPair.Value == PathActor) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AMainCell::HasAnyPath() const {
+	for (const TPair<EGridDirection, AMainPath*>& LinkPair : CellLinks) {
+		if (IsValid(LinkPair.Value)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool AMainCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {
@@ -82,9 +105,7 @@ void AMainCell::PostActorCreated() {
 	}
 
 #if WITH_EDITOR
-	bIsBeingPlaced = true;
-	SnapToNearestCellInEditor(true);
-	bIsBeingPlaced = false;
+	SnapToNearestCellInEditor();
 #endif
 }
 
@@ -93,46 +114,13 @@ void AMainCell::PostEditMove(bool bFinished) {
 	Super::PostEditMove(bFinished);
 
 	if (bFinished) {
-		bIsBeingPlaced = true;
-		SnapToNearestCellInEditor(true);
-		bIsBeingPlaced = false;
+		SnapToNearestCellInEditor();
 	}
 }
 
 void AMainCell::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (GetWorld() && !GetWorld()->IsGameWorld()) {
-		if (!IsValid(GridManager)) {
-			GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
-		}
-
-		if (IsValid(GridManager) && !GridManager->bIsUpdatingLevel) {
-			bIsBeingPlaced = true;
-			SetActorLocation(GridManager->GridToWorldLocation(CellCoordinates));
-			GridManager->RefreshLevelLayout();
-			bIsBeingPlaced = false;
-		}
-	}
-}
-
-void AMainCell::Destroyed() {
-	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld()) {
-		AGridManager* Manager = GridManager;
-		if (!IsValid(Manager)) {
-			Manager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
-		}
-
-		if (IsValid(Manager) && !Manager->bIsUpdatingLevel) {
-			Manager->RefreshLevelLayout(nullptr, this);
-		}
-	}
-
-	Super::Destroyed();
-}
-
-void AMainCell::SnapToNearestCellInEditor(bool bRefreshLayout) {
 	UWorld* World = GetWorld();
 	if (!World || World->IsGameWorld()) {
 		return;
@@ -142,19 +130,62 @@ void AMainCell::SnapToNearestCellInEditor(bool bRefreshLayout) {
 		GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
 	}
 
-	if (!IsValid(GridManager) || GridManager->bIsUpdatingLevel) {
+	if (IsValid(GridManager)) {
+		SetActorLocation(GridManager->GridToWorldLocation(CellCoordinates));
+		GridManager->RefreshDebugCoords();
+	}
+}
+
+void AMainCell::Destroyed() {
+	UWorld* World = GetWorld();
+	if (World && !World->IsGameWorld() && IsValid(GridManager)) {
+		GridManager->RefreshDebugCoords();
+	}
+
+	Super::Destroyed();
+}
+
+void AMainCell::SnapToNearestCellInEditor() {
+	UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld()) {
 		return;
 	}
 
-	FIntVector2 SnappedCell;
-	if (GridManager->WorldToGridLocation(GetActorLocation(), SnappedCell, GridManager->EspaceCells * 0.75f)) {
-		CellCoordinates = SnappedCell;
+	if (!IsValid(GridManager)) {
+		GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));
+	}
+
+	if (!IsValid(GridManager)) {
+		return;
+	}
+
+	FIntVector2 SnappedCell = CellCoordinates;
+	if (GridManager->WorldToGridLocation(GetActorLocation(), SnappedCell, GridManager->EspaceCells * 100.0f)) {
+		bool bValidPlacement = true;
+		for (TActorIterator<AMainCell> It(World); It; ++It) {
+			AMainCell* OtherCell = *It;
+			if (!IsValid(OtherCell) || OtherCell == this || OtherCell->IsActorBeingDestroyed()) {
+				continue;
+			}
+
+			const int32 DistX = FMath::Abs(OtherCell->CellCoordinates.X - SnappedCell.X);
+			const int32 DistY = FMath::Abs(OtherCell->CellCoordinates.Y - SnappedCell.Y);
+
+			if ((DistX + DistY) <= 1) {
+				bValidPlacement = false;
+				break;
+			}
+		}
+
+		if (bValidPlacement) {
+			CellCoordinates = SnappedCell;
+		}
+		else {
+			UE_LOG(LogTemp, Warning, TEXT("AMainCell : Placement invalide en (%d, %d) — trop proche d'une autre cellule !"), SnappedCell.X, SnappedCell.Y);
+		}
 	}
 
 	SetActorLocation(GridManager->GridToWorldLocation(CellCoordinates));
-
-	if (bRefreshLayout) {
-		GridManager->RefreshLevelLayout();
-	}
+	GridManager->RefreshDebugCoords();
 }
 #endif

@@ -14,7 +14,7 @@ void ALeverCell::CollectLinkedDoors() {
 	if (bDoorsCollected || !IsValid(GridManager)) {
 		return;
 	}
-	
+	/*
 	for (AMainPath* PathPair : GridManager->RuntimePaths)
 	{
 		ADoorPath* Door = Cast<ADoorPath>(PathPair);
@@ -23,12 +23,13 @@ void ALeverCell::CollectLinkedDoors() {
 		}
 		else
 		{
-			if (Door->GridCellPositionA == CellCoordinates || Door->GridCellPositionB == CellCoordinates) 
+			if (GridManager->WorldToGrid(GetActorLocation(Door->CellA))== CellCoordinates || Door->CellB == CellCoordinates)
 			{
 				LinkedDoors.Add(Door);
 			}
 		}
 	}
+	*/
 	bDoorsCollected = true;
 }
 
