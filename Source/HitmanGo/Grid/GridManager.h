@@ -68,10 +68,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters", meta = (ClampMin = "0.0"))
 	float PairedPawnsSlotOffset = 0.0f;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
 	TMap<FIntVector2, AMainCell*> RuntimeCells;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
 	TArray<AMainPath*> RuntimePaths;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "MapParameters | Runtime")
@@ -185,4 +185,4 @@ public:
 	void RefreshCellShapes(AMainPath* IgnoredPath = nullptr);
 
 	TMap<FIntVector2, FCellLinks> Links;
-};
+};

@@ -357,19 +357,10 @@ bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* Ignore
 			}
 		}
 
-		// Pas de paire de cellules : le chemin garde sa taille de base (une case) autour de son centre.
-		// Il sera détruit au BeginPlay s'il ne relie toujours pas deux cellules.
 		if (!bLowFound || !bHighFound || NewHighValue <= NewLowValue) {
-			const int32 CenterValue = FMath::FloorToInt((LowValue + HighValue) * 0.5f);
-
-			FPathSegment BasicPiece;
-			BasicPiece.GridCellPositionA = MakeCell(CenterValue - 1);
-			BasicPiece.GridCellPositionB = MakeCell(CenterValue + 1);
-			BasicPiece.SpecialPathClass = PathClass;
-			Pieces.Add(BasicPiece);
-
+			UE_LOG(LogHitmanGo, Warning, TEXT("Chemin %s supprimé : il ne relie pas deux cases."), *GetNameSafe(PathActor));
 			PiecesPerPath.Add(Pieces);
-			IsUnchangedPerPath.Add(BasicPiece.MakeKey() == CurrentSegment.MakeKey());
+			IsUnchangedPerPath.Add(false);
 			continue;
 		}
 
