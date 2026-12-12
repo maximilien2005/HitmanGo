@@ -9,20 +9,19 @@ AHugoPawn::AHugoPawn() {
 void AHugoPawn::SetLinkedTarget(AMasterPawn* NewTarget) {
 	if (IsValid(LinkedTargetPawn)) {
 		LinkedTargetPawn->OnPawnMovedToCell.RemoveDynamic(this, &AHugoPawn::HandleTargetMoved);
-		LinkedTargetPawn->OnPawnRotated.RemoveDynamic(this, &AHugoPawn::HandleTargetRotated);
 	}
 
 	LinkedTargetPawn = NewTarget;
 
 	if (IsValid(LinkedTargetPawn)) {
 		LinkedTargetPawn->OnPawnMovedToCell.AddDynamic(this, &AHugoPawn::HandleTargetMoved);
-		LinkedTargetPawn->OnPawnRotated.AddDynamic(this, &AHugoPawn::HandleTargetRotated);
 	}
 
 	RefreshAttachmentState(true);
 }
 
 void AHugoPawn::InitializePawnOnGrid(FIntVector2 StartPosition, EGridDirection StartDirection, AGridManager* Manager) {
+	BaseDirection = StartDirection;
 	Super::InitializePawnOnGrid(StartPosition, StartDirection, Manager);
 
 	if (IsValid(LinkedTargetPawn)) {
@@ -47,7 +46,7 @@ void AHugoPawn::RefreshAttachmentState(bool bSnapOffset) {
 	bIsAttachedToTarget = (CurrentGridPosition == LinkedTargetPawn->CurrentGridPosition);
 
 	if (bIsAttachedToTarget) {
-		Super::SetFacingDirection(LinkedTargetPawn->CurrentDirection);
+		ResetFacing();
 		if (IsValid(GridManager)) {
 			GridManager->RefreshCellPawnOffsets(CurrentGridPosition, bSnapOffset);
 		}
@@ -62,7 +61,7 @@ void AHugoPawn::HandleTargetMoved(AMasterPawn* MovedTarget, FIntVector2 NewTarge
 	if (!bIsAttachedToTarget) {
 		if (CurrentGridPosition == NewTargetCoords) {
 			bIsAttachedToTarget = true;
-			Super::SetFacingDirection(MovedTarget->CurrentDirection);
+			ResetFacing();
 			if (IsValid(GridManager)) {
 				GridManager->RefreshCellPawnOffsets(CurrentGridPosition, false);
 			}
@@ -70,15 +69,18 @@ void AHugoPawn::HandleTargetMoved(AMasterPawn* MovedTarget, FIntVector2 NewTarge
 		return;
 	}
 
+	ResetFacing();
 	Super::MoveToCell(NewTargetCoords);
 }
 
-void AHugoPawn::HandleTargetRotated(AMasterPawn* RotatedTarget, EGridDirection NewTargetDirection) {
-	if (!IsValid(RotatedTarget) || RotatedTarget != LinkedTargetPawn || !bIsAttachedToTarget) {
-		return;
+void AHugoPawn::LookTowards(EGridDirection Direction) {
+	if (CurrentDirection != Direction) {
+		Super::SetFacingDirection(Direction);
 	}
+}
 
-	Super::SetFacingDirection(NewTargetDirection);
+void AHugoPawn::ResetFacing() {
+	LookTowards(BaseDirection);
 }
 
 void AHugoPawn::QueueTeleport(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell) {
@@ -97,10 +99,6 @@ void AHugoPawn::ExecutePawnTurn() {
 }
 
 void AHugoPawn::SetFacingDirection(EGridDirection NewDirection) {
-	if (!bIsAttachedToTarget) {
-		return;
-	}
-	Super::SetFacingDirection(NewDirection);
 }
 
 bool AHugoPawn::MoveToCell(FIntVector2 TargetCellCoords) {

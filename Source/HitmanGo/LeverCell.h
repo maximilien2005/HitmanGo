@@ -17,7 +17,7 @@ protected:
 private:
 	void CollectLinkedDoors();
 
-	void SetLinkedDoorsOpen(bool bOpen);
+	ADoorPath* OpenLinkedDoors();
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Door")
 	TArray<TObjectPtr<ADoorPath>> LinkedDoors;
