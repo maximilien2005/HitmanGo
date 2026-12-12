@@ -277,6 +277,12 @@ bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* Ignore
 		TArray<FPathSegment> Pieces;
 		bool bUnchanged = false;
 
+		if (PathActor->IsPendingDropPlacement()) {
+			PiecesPerPath.Add(Pieces);
+			IsUnchangedPerPath.Add(true);
+			continue;
+		}
+
 		TSubclassOf<AMainPath> PathClass = nullptr;
 		if (PathActor->GetClass() != AMainPath::StaticClass()) {
 			PathClass = PathActor->GetClass();

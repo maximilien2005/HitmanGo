@@ -59,6 +59,10 @@ public:
 	// Régénère uniquement les tuiles (sans bouger l'acteur) : utilisé au runtime
 	void RebuildSegments();
 
+#if WITH_EDITOR
+	bool IsPendingDropPlacement() const { return bPendingDropPlacement; }
+#endif
+
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Grid Interaction")
 	bool IsPraticable(AActor* MovingActor, FIntVector2 FromCell) const;
 	virtual bool IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const;
@@ -76,9 +80,12 @@ protected:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void Destroyed() override;
 
+	bool bPendingDropPlacement = false;
+
 	bool FindGridManagerInEditor();
 	void RequestDeferredSync();
 	void PlaceFromWorldLocation();
+	void RotateQuarterTurn();
 #endif
 
 private:

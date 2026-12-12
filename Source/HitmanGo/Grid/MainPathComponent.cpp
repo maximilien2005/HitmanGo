@@ -1,5 +1,7 @@
 #include "MainPathComponent.h"
 #include "GridManager.h"
+#include "MainCellComponent.h"
+#include "EngineUtils.h"
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -153,9 +155,9 @@ void AMainPath::PostActorCreated() {
 	}
 
 #if WITH_EDITOR
-	// Chemin posé à la main depuis le Content Browser : longueur 1 à l'endroit du drop.
 	// Les chemins créés par le GridManager (garde active) reçoivent leurs extrémités autrement.
 	if (FindGridManagerInEditor() && !GridManager->bIsUpdatingLevel) {
+		bPendingDropPlacement = true;
 		PlaceFromWorldLocation();
 		RequestDeferredSync();
 	}
@@ -188,27 +190,91 @@ bool AMainPath::FindGridManagerInEditor() {
 	return IsValid(GridManager) && GridManager->EspaceCells > 0.0f;
 }
 
-// Chemin posé à la main : taille de base (une case) centré sur la case de grille la plus proche.
-// Le yaw du chemin choisit l'axe : 0 = le long de Y, 90 = le long de X. Il s'étire ensuite jusqu'aux cellules.
 void AMainPath::PlaceFromWorldLocation() {
 	const float Spacing = GridManager->EspaceCells;
 	const FVector LocalLocation = GridManager->GetActorTransform().InverseTransformPosition(GetActorLocation());
-	const int32 SlotX = FMath::RoundToInt(LocalLocation.X / Spacing);
-	const int32 SlotY = FMath::RoundToInt(LocalLocation.Y / Spacing);
+	const float DropX = LocalLocation.X / Spacing;
+	const float DropY = LocalLocation.Y / Spacing;
+	const int32 RowX = FMath::RoundToInt(DropX);
+	const int32 ColumnY = FMath::RoundToInt(DropY);
 
-	const FRotator LocalRotation = GridManager->GetActorTransform().InverseTransformRotation(GetActorQuat()).Rotator();
-	const float NormalizedYaw = FMath::Abs(FRotator::NormalizeAxis(LocalRotation.Yaw));
-	const bool bAlongX = (NormalizedYaw > 45.0f && NormalizedYaw < 135.0f);
+	bool bFoundLowX = false, bFoundHighX = false, bFoundLowY = false, bFoundHighY = false;
+	int32 LowX = 0, HighX = 0, LowY = 0, HighY = 0;
+
+	for (TActorIterator<AMainCell> Iterator(GetWorld()); Iterator; ++Iterator) {
+		const AMainCell* CellActor = *Iterator;
+		if (!IsValid(CellActor) || CellActor->IsActorBeingDestroyed()) {
+			continue;
+		}
+
+		const FIntVector2 Cell = CellActor->CellCoordinates;
+		if (Cell.X == RowX) {
+			if (Cell.Y < DropY && (!bFoundLowY || Cell.Y > LowY)) {
+				LowY = Cell.Y;
+				bFoundLowY = true;
+			}
+			if (Cell.Y > DropY && (!bFoundHighY || Cell.Y < HighY)) {
+				HighY = Cell.Y;
+				bFoundHighY = true;
+			}
+		}
+		if (Cell.Y == ColumnY) {
+			if (Cell.X < DropX && (!bFoundLowX || Cell.X > LowX)) {
+				LowX = Cell.X;
+				bFoundLowX = true;
+			}
+			if (Cell.X > DropX && (!bFoundHighX || Cell.X < HighX)) {
+				HighX = Cell.X;
+				bFoundHighX = true;
+			}
+		}
+	}
+
+	const bool bCanLinkAlongX = bFoundLowX && bFoundHighX;
+	const bool bCanLinkAlongY = bFoundLowY && bFoundHighY;
+
+	bool bAlongX = FMath::Abs(DropY - ColumnY) < FMath::Abs(DropX - RowX);
+	if (bCanLinkAlongX != bCanLinkAlongY) {
+		bAlongX = bCanLinkAlongX;
+	}
 
 	if (bAlongX) {
-		ApplyEndpoints(FIntVector2(SlotX - 1, SlotY), FIntVector2(SlotX + 1, SlotY));
+		ApplyEndpoints(
+			FIntVector2(bCanLinkAlongX ? LowX : RowX - 1, ColumnY),
+			FIntVector2(bCanLinkAlongX ? HighX : RowX + 1, ColumnY)
+		);
 	}
 	else {
-		ApplyEndpoints(FIntVector2(SlotX, SlotY - 1), FIntVector2(SlotX, SlotY + 1));
+		ApplyEndpoints(
+			FIntVector2(RowX, bCanLinkAlongY ? LowY : ColumnY - 1),
+			FIntVector2(RowX, bCanLinkAlongY ? HighY : ColumnY + 1)
+		);
+	}
+
+	if (GetAttachParentActor() != GridManager) {
+		AttachToActor(GridManager, FAttachmentTransformRules::KeepWorldTransform);
 	}
 }
 
-// Le gizmo déplace tout le chemin d'un nombre entier de cases ; une rotation de 90° change son axe
+void AMainPath::RotateQuarterTurn() {
+	const float CenterX = (GridCellPositionA.X + GridCellPositionB.X) * 0.5f;
+	const float CenterY = (GridCellPositionA.Y + GridCellPositionB.Y) * 0.5f;
+	const float HalfDistance = PathLength * 0.5f;
+
+	if (GridCellPositionA.X == GridCellPositionB.X) {
+		ApplyEndpoints(
+			FIntVector2(FMath::RoundToInt(CenterX - HalfDistance), FMath::RoundToInt(CenterY)),
+			FIntVector2(FMath::RoundToInt(CenterX + HalfDistance), FMath::RoundToInt(CenterY))
+		);
+	}
+	else {
+		ApplyEndpoints(
+			FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY - HalfDistance)),
+			FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY + HalfDistance))
+		);
+	}
+}
+
 void AMainPath::PostEditMove(bool bFinished) {
 	Super::PostEditMove(bFinished);
 
@@ -216,34 +282,24 @@ void AMainPath::PostEditMove(bool bFinished) {
 		return;
 	}
 
+	bPendingDropPlacement = false;
+
+	const FTransform& GridTransform = GridManager->GetActorTransform();
 	const float Spacing = GridManager->EspaceCells;
-	const FVector LocalLocation = GridManager->GetActorTransform().InverseTransformPosition(GetActorLocation());
-	const int32 ShiftX = FMath::RoundToInt(LocalLocation.X / Spacing - PathCoordinates.X);
-	const int32 ShiftY = FMath::RoundToInt(LocalLocation.Y / Spacing - PathCoordinates.Y);
+	const FVector LocalLocation = GridTransform.InverseTransformPosition(GetActorLocation());
+	const bool bMoved = !FMath::IsNearlyEqual(LocalLocation.X / Spacing, PathCoordinates.X, 0.05f)
+		|| !FMath::IsNearlyEqual(LocalLocation.Y / Spacing, PathCoordinates.Y, 0.05f);
 
-	FIntVector2 NewCellA(GridCellPositionA.X + ShiftX, GridCellPositionA.Y + ShiftY);
-	FIntVector2 NewCellB(GridCellPositionB.X + ShiftX, GridCellPositionB.Y + ShiftY);
+	const float LocalYaw = FMath::Abs(FRotator::NormalizeAxis(GridTransform.InverseTransformRotation(GetActorQuat()).Rotator().Yaw));
+	const bool bRotatedQuarterTurn = (LocalYaw > 45.0f && LocalYaw < 135.0f);
 
-	const FRotator LocalRotation = GridManager->GetActorTransform().InverseTransformRotation(GetActorQuat()).Rotator();
-	const float NormalizedYaw = FMath::Abs(FRotator::NormalizeAxis(LocalRotation.Yaw));
-	const bool bRotatedQuarterTurn = (NormalizedYaw > 45.0f && NormalizedYaw < 135.0f);
-
-	if (bRotatedQuarterTurn) {
-		const float CenterX = (NewCellA.X + NewCellB.X) * 0.5f;
-		const float CenterY = (NewCellA.Y + NewCellB.Y) * 0.5f;
-		const float HalfDistance = (FMath::Abs(NewCellB.X - NewCellA.X) + FMath::Abs(NewCellB.Y - NewCellA.Y)) * 0.5f;
-
-		if (NewCellA.X == NewCellB.X) {
-			NewCellA = FIntVector2(FMath::RoundToInt(CenterX - HalfDistance), FMath::RoundToInt(CenterY));
-			NewCellB = FIntVector2(FMath::RoundToInt(CenterX + HalfDistance), FMath::RoundToInt(CenterY));
-		}
-		else {
-			NewCellA = FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY - HalfDistance));
-			NewCellB = FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY + HalfDistance));
-		}
+	if (!bMoved && bRotatedQuarterTurn) {
+		RotateQuarterTurn();
+	}
+	else {
+		PlaceFromWorldLocation();
 	}
 
-	ApplyEndpoints(NewCellA, NewCellB);
 	RequestDeferredSync();
 }
 
