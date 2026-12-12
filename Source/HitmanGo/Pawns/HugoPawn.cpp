@@ -81,8 +81,19 @@ void AHugoPawn::HandleTargetRotated(AMasterPawn* RotatedTarget, EGridDirection N
 	Super::SetFacingDirection(NewTargetDirection);
 }
 
+void AHugoPawn::QueueTeleport(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell) {
+	bHasPendingTeleport = true;
+	PendingTeleportCell = TargetCellCoords;
+	bPendingTeleportTriggersCell = bTriggerDestinationCell;
+}
+
 void AHugoPawn::ExecutePawnTurn() {
-	// Hugo suit sa cible automatiquement via ses événements ; il n'agit pas seul
+	if (!bHasPendingTeleport) {
+		return;
+	}
+
+	bHasPendingTeleport = false;
+	TeleportToCell(PendingTeleportCell, bPendingTeleportTriggersCell, true);
 }
 
 void AHugoPawn::SetFacingDirection(EGridDirection NewDirection) {
@@ -99,7 +110,7 @@ bool AHugoPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 	return Super::MoveToCell(TargetCellCoords);
 }
 
-void AHugoPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell) {
-	Super::TeleportToCell(TargetCellCoords, bTriggerDestinationCell);
-	RefreshAttachmentState(true);
+void AHugoPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell, bool bAnimate) {
+	Super::TeleportToCell(TargetCellCoords, bTriggerDestinationCell, bAnimate);
+	RefreshAttachmentState(!bAnimate);
 }

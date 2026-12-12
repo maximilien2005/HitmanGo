@@ -9,15 +9,15 @@ bool ATeleportCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {
 }
 
 void ATeleportCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
-	if (!IsValid(Pawn) || !IsValid(GridManager)) {
+	if (!IsValid(Pawn) || !IsValid(GridManager) || !IsValid(GridManager->ActiveHugoPawn)) {
 		return;
 	}
 
-	if (GridManager->ActiveHugoPawn->bIsAttachedToTarget && TargetPosition != CellCoordinates) {
-		GridManager->ActiveHugoPawn->TeleportToCell(TargetPosition, true);
+	AHugoPawn* Hugo = GridManager->ActiveHugoPawn;
+	if (Hugo->bIsAttachedToTarget && TargetPosition != CellCoordinates) {
+		Hugo->QueueTeleport(TargetPosition, true);
 	}
-	else if (!GridManager->ActiveHugoPawn->bIsAttachedToTarget && GridManager->ActiveHugoPawn->CurrentGridPosition == TargetPosition)
-	{
-		GridManager->ActiveHugoPawn->TeleportToCell(CellCoordinates, false);
+	else if (!Hugo->bIsAttachedToTarget && Hugo->CurrentGridPosition == TargetPosition) {
+		Hugo->QueueTeleport(CellCoordinates, false);
 	}
 }

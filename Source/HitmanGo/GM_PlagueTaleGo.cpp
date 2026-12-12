@@ -66,10 +66,13 @@ void AGM_PlagueTaleGo::OnExitReached(AActor* Actor) {
 
 	AMasterPawn* AllyPawn = Cast<AMasterPawn>(Actor);
 	if (IsValid(AllyPawn) && AllyPawn == GridManager->ActivePlayerPawn) {
-		UE_LOG(LogTemp, Warning, TEXT("Exit reached ! You win ! Reloading level."));
-		// Pour l'instant la victoire fait comme la défaite : on recharge le niveau
-		GameOver();
+		bExitReached = true;
 	}
+}
+
+void AGM_PlagueTaleGo::HandleVictory() {
+	UE_LOG(LogTemp, Warning, TEXT("Exit reached ! You win ! Reloading level."));
+	GameOver();
 }
 
 void AGM_PlagueTaleGo::BeginPlay() {
@@ -147,6 +150,11 @@ void AGM_PlagueTaleGo::ResolvePhaseAfterAllMovesFinished() {
 	}
 
 	ClearMovingPawnsTracking();
+
+	if (bExitReached) {
+		HandleVictory();
+		return;
+	}
 
 	if (PlagueGoGameState->CurrentGamePhase == EGamePhase::PlayerTurn) {
 		OnPlayerMoveFinished();

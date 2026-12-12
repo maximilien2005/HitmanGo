@@ -59,6 +59,8 @@ protected:
 	void UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmediately);
 	void FinishSmoothMovement();
 
+	bool bIsTeleportMoving = false;
+
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Grid | Movement")
 	FOnPawnMovementFinished OnMovementFinished;
@@ -83,6 +85,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Movement", meta = (ClampMin = "10.0"))
 	float RotationSpeed = 540.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Movement", meta = (ClampMin = "10.0"))
+	float TeleportMoveSpeed = 1500.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid")
 	FIntVector2 CurrentGridPosition = FIntVector2(0, 0);
@@ -125,7 +130,7 @@ public:
 	virtual bool StepForwardPatrol();
 
 	UFUNCTION(BlueprintCallable, Category = "Grid")
-	virtual void TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell = false);
+	virtual void TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell = false, bool bAnimate = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Grid | Layout")
 	void ApplyCellSlotOffset(const FVector& LocalSlotOffset, bool bSnapImmediately = false);

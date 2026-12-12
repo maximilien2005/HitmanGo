@@ -26,11 +26,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hugo")
 	void SetLinkedTarget(AMasterPawn* NewTarget);
 
+	UFUNCTION(BlueprintCallable, Category = "Hugo")
+	void QueueTeleport(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell);
+
 	virtual void InitializePawnOnGrid(FIntVector2 StartPosition, EGridDirection StartDirection, AGridManager* Manager) override;
 	virtual void ExecutePawnTurn() override;
 	virtual void SetFacingDirection(EGridDirection NewDirection) override;
 	virtual bool MoveToCell(FIntVector2 TargetCellCoords) override;
-	virtual void TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell = false) override;
+	virtual void TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell = false, bool bAnimate = false) override;
 
 protected:
 	void RefreshAttachmentState(bool bSnapOffset);
@@ -40,4 +43,9 @@ protected:
 
 	UFUNCTION()
 	void HandleTargetRotated(AMasterPawn* RotatedTarget, EGridDirection NewTargetDirection);
+
+private:
+	bool bHasPendingTeleport = false;
+	bool bPendingTeleportTriggersCell = false;
+	FIntVector2 PendingTeleportCell = FIntVector2(0, 0);
 };

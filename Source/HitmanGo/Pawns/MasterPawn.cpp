@@ -146,7 +146,8 @@ void AMasterPawn::Tick(float DeltaSeconds) {
 
 	// 1. Déplacement fluide jusqu'à la case cible sans modifier la rotation
 	if (!bReachedLocation) {
-		FVector NextLocation = FMath::VInterpConstantTo(CurrentLocation, TargetWorldLocation, DeltaSeconds, MoveSpeed);
+		const float CurrentMoveSpeed = bIsTeleportMoving ? TeleportMoveSpeed : MoveSpeed;
+		FVector NextLocation = FMath::VInterpConstantTo(CurrentLocation, TargetWorldLocation, DeltaSeconds, CurrentMoveSpeed);
 		SetActorLocation(NextLocation);
 
 		if (NextLocation.Equals(TargetWorldLocation, 0.5f)) {
@@ -190,6 +191,7 @@ void AMasterPawn::UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmedi
 void AMasterPawn::FinishSmoothMovement() {
 	bool bWasMoving = bIsMovingSmoothly;
 	bIsMovingSmoothly = false;
+	bIsTeleportMoving = false;
 	SetActorTickEnabled(false);
 
 	if (bWasMoving) {
@@ -314,7 +316,7 @@ bool AMasterPawn::StepForwardPatrol() {
 	return MoveInDirection(CurrentDirection, true);
 }
 
-void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell) {
+void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDestinationCell, bool bAnimate) {
 	if (!ensure(IsValid(GridManager))) {
 		return;
 	}
@@ -322,8 +324,12 @@ void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDest
 	FIntVector2 PreviousGridPosition = CurrentGridPosition;
 	CurrentGridPosition = TargetCellCoords;
 
-	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, true);
-	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, true);
+	bIsTeleportMoving = bAnimate;
+	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, !bAnimate);
+	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, !bAnimate);
+	if (!bIsMovingSmoothly) {
+		bIsTeleportMoving = false;
+	}
 
 	if (bTriggerDestinationCell) {
 		GridManager->TriggerCell(TargetCellCoords, this);

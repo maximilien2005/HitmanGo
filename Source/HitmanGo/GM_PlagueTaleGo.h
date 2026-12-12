@@ -35,6 +35,7 @@ protected:
 private:
 	virtual void InitGameState() override;
 	void GameOver();
+	void HandleVictory();
 
 	void RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack);
 	void ClearMovingPawnsTracking();
@@ -62,4 +63,6 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AMasterPawn>> TrackedMovingPawns;
+
+	bool bExitReached = false;
 };
