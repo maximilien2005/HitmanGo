@@ -86,6 +86,7 @@ protected:
 	void RequestDeferredSync();
 	void PlaceFromWorldLocation();
 	void RotateQuarterTurn();
+	void RemoveOverlappingPaths();
 #endif
 
 private:

@@ -275,6 +275,41 @@ void AMainPath::RotateQuarterTurn() {
 	}
 }
 
+void AMainPath::RemoveOverlappingPaths() {
+	UWorld* World = GetWorld();
+	if (!World || !IsValid(GridManager)) {
+		return;
+	}
+
+	FPathSegment NewSegment;
+	NewSegment.GridCellPositionA = GridCellPositionA;
+	NewSegment.GridCellPositionB = GridCellPositionB;
+	if (!NewSegment.IsValidSegment()) {
+		return;
+	}
+
+	TArray<AMainPath*> PathsToRemove;
+	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
+		AMainPath* OtherPath = *Iterator;
+		if (!IsValid(OtherPath) || OtherPath == this || OtherPath->IsActorBeingDestroyed()) {
+			continue;
+		}
+
+		FPathSegment OtherSegment;
+		OtherSegment.GridCellPositionA = OtherPath->GridCellPositionA;
+		OtherSegment.GridCellPositionB = OtherPath->GridCellPositionB;
+		if (OtherSegment.IsValidSegment() && NewSegment.OverlapsWith(OtherSegment)) {
+			PathsToRemove.Add(OtherPath);
+		}
+	}
+
+	TGuardValue<bool> SyncGuard(GridManager->bIsUpdatingLevel, true);
+	for (AMainPath* OldPath : PathsToRemove) {
+		OldPath->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		World->DestroyActor(OldPath);
+	}
+}
+
 void AMainPath::PostEditMove(bool bFinished) {
 	Super::PostEditMove(bFinished);
 
@@ -298,6 +333,7 @@ void AMainPath::PostEditMove(bool bFinished) {
 	}
 	else {
 		PlaceFromWorldLocation();
+		RemoveOverlappingPaths();
 	}
 
 	RequestDeferredSync();
