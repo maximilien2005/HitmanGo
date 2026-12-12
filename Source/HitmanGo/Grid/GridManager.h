@@ -185,4 +185,4 @@ public:
 	void RefreshCellShapes(AMainPath* IgnoredPath = nullptr);
 
 	TMap<FIntVector2, FCellLinks> Links;
-};
+};

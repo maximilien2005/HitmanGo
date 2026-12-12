@@ -57,7 +57,7 @@ public:
 	void ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB);
 
 	// Régénère uniquement les tuiles (sans bouger l'acteur) : utilisé au runtime
-	void RebuildSegments();
+	virtual void RebuildSegments();
 
 #if WITH_EDITOR
 	bool IsPendingDropPlacement() const { return bPendingDropPlacement; }
