@@ -6,6 +6,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Containers/Ticker.h"
 
+const FName AMainPath::PathTileTag(TEXT("PathTile"));
+
 AMainPath::AMainPath() {
 	PrimaryActorTick.bCanEverTick = false;
 
@@ -42,12 +44,7 @@ void AMainPath::ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB) {
 }
 
 void AMainPath::RebuildSegments() {
-	for (UStaticMeshComponent* OldComponent : SegmentComponents) {
-		if (IsValid(OldComponent)) {
-			OldComponent->DestroyComponent();
-		}
-	}
-	SegmentComponents.Reset();
+	DestroyTiles();
 
 	if (IsValid(PathMesh) && PathMesh->IsVisible()) {
 		PathMesh->SetVisibility(false, false);
@@ -57,15 +54,19 @@ void AMainPath::RebuildSegments() {
 	const int32 DeltaY = GridCellPositionB.Y - GridCellPositionA.Y;
 
 	bInvalidSegment = ((DeltaX != 0) == (DeltaY != 0));
-	// Le chemin occupe les cases vides entre ses deux cellules A et B
-	const int32 CellDistance = FMath::Abs(DeltaX) + FMath::Abs(DeltaY);
-	PathLength = FMath::Max(1, CellDistance - 1);
+	PathLength = FMath::Abs(DeltaX) + FMath::Abs(DeltaY);
 
 	if (bInvalidSegment || !IsValid(GridManager) || GridManager->EspaceCells <= 0.0f || !IsValid(GetRootComponent())) {
 		return;
 	}
 
+	UStaticMesh* UsedTileMesh = GetTileMesh();
+	if (!UsedTileMesh) {
+		return;
+	}
+
 	const float Spacing = GridManager->EspaceCells;
+	const float TileLength = Spacing * 0.5f;
 	const int32 StepX = FMath::Sign(DeltaX);
 	const int32 StepY = FMath::Sign(DeltaY);
 
@@ -81,85 +82,64 @@ void AMainPath::RebuildSegments() {
 		Yaw = 180.0f;
 	}
 
-	// Repli : si aucune tuile n'est définie dans le Blueprint, on réutilise le mesh de la racine
-	UStaticMesh* RootMeshFallback = nullptr;
-	if (IsValid(PathMesh)) {
-		RootMeshFallback = PathMesh->GetStaticMesh();
-	}
+	const FVector MeshExtent = UsedTileMesh->GetBounds().BoxExtent;
+	const bool bMeshAlongX = MeshExtent.X > MeshExtent.Y;
+	const float MeshLength = (bMeshAlongX ? MeshExtent.X : MeshExtent.Y) * 2.0f;
+	const float LengthScale = (MeshLength > KINDA_SMALL_NUMBER) ? (TileLength / MeshLength) : 1.0f;
+	const FVector TileScale = bMeshAlongX ? FVector(LengthScale, 1.0f, 1.0f) : FVector(1.0f, LengthScale, 1.0f);
+	const FRotator TileRotation(0.0f, bMeshAlongX ? Yaw - 90.0f : Yaw, 0.0f);
 
-	if (bStretchSingleMesh) {
-		UStaticMesh* StretchedMesh = SingleMesh.Get();
-		if (!StretchedMesh) {
-			StretchedMesh = MiddleMesh.Get();
-		}
-		if (!StretchedMesh) {
-			StretchedMesh = RootMeshFallback;
-		}
+	const int32 TileCount = 2 * PathLength - 1;
+	const float HalfPathLength = PathLength * Spacing * 0.5f;
 
-		UStaticMeshComponent* StretchedTile = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-		StretchedTile->SetupAttachment(GetRootComponent());
-		StretchedTile->SetStaticMesh(StretchedMesh);
-		StretchedTile->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));
-		StretchedTile->SetRelativeScale3D(FVector(1.0f, static_cast<float>(PathLength), 1.0f));
-		StretchedTile->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		StretchedTile->SetCollisionResponseToAllChannels(ECR_Ignore);
-		StretchedTile->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		StretchedTile->RegisterComponent();
-
-		SegmentComponents.Add(StretchedTile);
-		return;
-	}
-
-	for (int32 Index = 0; Index < PathLength; ++Index) {
-		UStaticMesh* Preferred = nullptr;
-		if (PathLength == 1) {
-			Preferred = SingleMesh.Get();
-		}
-		else if (Index == 0) {
-			Preferred = StartMesh.Get();
-		}
-		else if (Index == PathLength - 1) {
-			Preferred = EndMesh.Get();
-		}
-		else {
-			Preferred = MiddleMesh.Get();
-		}
-
-		UStaticMesh* TileMesh = Preferred;
-		if (!TileMesh) {
-			TileMesh = MiddleMesh.Get();
-		}
-		if (!TileMesh) {
-			TileMesh = SingleMesh.Get();
-		}
-		if (!TileMesh) {
-			TileMesh = RootMeshFallback;
-		}
-
+	for (int32 Index = 0; Index < TileCount; ++Index) {
 		UStaticMeshComponent* Tile = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
 		Tile->SetupAttachment(GetRootComponent());
 
 		// Tout est réglé AVANT RegisterComponent : un composant statique enregistré ne peut plus changer au runtime
-		Tile->SetStaticMesh(TileMesh);
-		const float Offset = (Index - (PathLength - 1) * 0.5f) * Spacing;
-		Tile->SetRelativeLocation(FVector(StepX * Offset, StepY * Offset, 0.0f));
-		Tile->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));
-		Tile->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		Tile->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Tile->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		const float Offset = (Index + 1) * TileLength - HalfPathLength;
+		Tile->SetStaticMesh(UsedTileMesh);
+		Tile->ComponentTags.Add(PathTileTag);
+		Tile->SetRelativeLocation(FVector(StepX * Offset, StepY * Offset, TileZOffset));
+		Tile->SetRelativeRotation(TileRotation);
+		Tile->SetRelativeScale3D(TileScale);
+		Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Tile->RegisterComponent();
 
 		SegmentComponents.Add(Tile);
 	}
 }
 
+void AMainPath::DestroyTiles() {
+	TArray<UStaticMeshComponent*> MeshComponents;
+	GetComponents<UStaticMeshComponent>(MeshComponents);
+	for (UStaticMeshComponent* MeshComponent : MeshComponents) {
+		if (IsValid(MeshComponent) && MeshComponent->ComponentHasTag(PathTileTag)) {
+			MeshComponent->DestroyComponent();
+		}
+	}
+
+	for (UStaticMeshComponent* OldComponent : SegmentComponents) {
+		if (IsValid(OldComponent)) {
+			OldComponent->DestroyComponent();
+		}
+	}
+	SegmentComponents.Reset();
+}
+
+UStaticMesh* AMainPath::GetTileMesh() const {
+	if (TileMesh) {
+		return TileMesh.Get();
+	}
+	return IsValid(PathMesh) ? PathMesh->GetStaticMesh() : nullptr;
+}
+
 void AMainPath::OnConstruction(const FTransform& Transform) {
 	Super::OnConstruction(Transform);
 
 #if WITH_EDITOR
-	// Les tuiles sont transitoires : on les régénère au chargement du niveau dans l'éditeur
 	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld() && SegmentComponents.Num() == 0 && FindGridManagerInEditor()) {
+	if (World && !World->IsGameWorld() && FindGridManagerInEditor()) {
 		RebuildSegments();
 	}
 #endif
