@@ -1,5 +1,6 @@
 #include "DoorPath.h"
-#include "LeverCell.h"
+#include "LeverComponent.h"
+#include "Grid/MainCellComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -56,13 +57,13 @@ bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell) const {
 	}
 
 	// Fonctionne dans l'éditeur comme en jeu, sans dépendre de l'enregistrement dans la grille
-	for (TActorIterator<ALeverCell> It(World); It; ++It) {
-		const ALeverCell* Lever = *It;
-		if (!IsValid(Lever)) {
+	for (TActorIterator<AMainCell> It(World); It; ++It) {
+		const AMainCell* Cell = *It;
+		if (!IsValid(Cell) || Cell->IsActorBeingDestroyed() || !Cell->FindComponentByClass<ULeverComponent>()) {
 			continue;
 		}
-		if (Lever->CellCoordinates == GridCellPositionA || Lever->CellCoordinates == GridCellPositionB) {
-			OutLeverCell = Lever->CellCoordinates;
+		if (Cell->CellCoordinates == GridCellPositionA || Cell->CellCoordinates == GridCellPositionB) {
+			OutLeverCell = Cell->CellCoordinates;
 			return true;
 		}
 	}

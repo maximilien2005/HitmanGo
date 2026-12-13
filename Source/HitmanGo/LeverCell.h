@@ -4,23 +4,15 @@
 #include "Grid/MainCellComponent.h"
 #include "LeverCell.generated.h"
 
-class ADoorPath;
+class ULeverComponent;
 
 UCLASS(Blueprintable)
 class HITMANGO_API ALeverCell : public AMainCell {
 	GENERATED_BODY()
 
-protected:
-	virtual bool CanBeActivatedBy_Implementation(AMasterPawn* Pawn) override;
-	virtual void ExecuteCellLogic_Implementation(AMasterPawn* Pawn) override;
+public:
+	ALeverCell();
 
-private:
-	void CollectLinkedDoors();
-
-	ADoorPath* OpenLinkedDoors();
-
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Door")
-	TArray<TObjectPtr<ADoorPath>> LinkedDoors;
-
-	bool bDoorsCollected = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<ULeverComponent> Lever;
 };

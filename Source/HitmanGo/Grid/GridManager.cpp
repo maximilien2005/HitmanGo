@@ -7,6 +7,7 @@
 #include "Pawns/HugoPawn.h"
 #include "GM_PlagueTaleGo.h"
 #include "HitmanGo.h"
+#include "LeverComponent.h"
 #include "Engine/Engine.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -901,8 +902,20 @@ void AGridManager::TriggerCell(FIntVector2 CellCoords, AMasterPawn* TargetPawn) 
 
 	if (RuntimeCells.Contains(CellCoords)) {
 		AMainCell* CellActor = RuntimeCells[CellCoords];
-		if (IsValid(CellActor) && CellActor->CanBeActivatedBy(TargetPawn)) {
+		if (!IsValid(CellActor)) {
+			return;
+		}
+
+		if (CellActor->CanBeActivatedBy(TargetPawn)) {
 			CellActor->ExecuteCellLogic(TargetPawn);
+		}
+
+		TArray<ULeverComponent*> Levers;
+		CellActor->GetComponents<ULeverComponent>(Levers);
+		for (ULeverComponent* Lever : Levers) {
+			if (IsValid(Lever) && Lever->CanBeActivatedBy(TargetPawn)) {
+				Lever->ActivateLever(TargetPawn);
+			}
 		}
 	}
 }

@@ -14,7 +14,7 @@ class HITMANGO_API ADoorPath : public AMainPath {
 public:
 	ADoorPath();
 
-	// Ouvre la porte (définitif). Appelée par ALeverCell.
+	// Ouvre la porte (définitif). Appelée par ULeverComponent.
 	UFUNCTION(BlueprintCallable, Category = "Door")
 	void SetDoorOpen();
 
@@ -57,6 +57,6 @@ private:
 	// Tourne DoorRoot pour que son +Y local pointe vers le levier (vers B si aucun levier)
 	void UpdateDoorOrientation();
 
-	// Cherche une ALeverCell posée sur A ou B. Renvoie false si aucune.
+	// Cherche une case avec un ULeverComponent sur A ou B. Renvoie false si aucune.
 	bool FindLeverCell(FIntVector2& OutLeverCell) const;
 };
