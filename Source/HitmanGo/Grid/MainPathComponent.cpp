@@ -1,5 +1,6 @@
 #include "MainPathComponent.h"
 #include "GridManager.h"
+#include "HitmanGo.h"
 #include "MainCellComponent.h"
 #include "EngineUtils.h"
 #include "Pawns/MasterPawn.h"
@@ -305,6 +306,7 @@ void AMainPath::RemoveOverlappingPaths() {
 
 	TGuardValue<bool> SyncGuard(GridManager->bIsUpdatingLevel, true);
 	for (AMainPath* OldPath : PathsToRemove) {
+		UE_LOG(LogHitmanGo, Warning, TEXT("Chemin %s remplacé par %s"), *GetNameSafe(OldPath), *GetNameSafe(this));
 		OldPath->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		World->DestroyActor(OldPath);
 	}
