@@ -21,6 +21,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Door")
 	bool IsDoorOpen() const { return bIsOpen; }
 
+	virtual void RebuildSegments() override;
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;

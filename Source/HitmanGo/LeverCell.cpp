@@ -32,19 +32,37 @@ void ALeverCell::CollectLinkedDoors() {
 	bDoorsCollected = true;
 }
 
-void ALeverCell::SetLinkedDoorsOpen(bool bOpen) {
+ADoorPath* ALeverCell::OpenLinkedDoors() {
 	CollectLinkedDoors();
 
+	ADoorPath* FirstOpenedDoor = nullptr;
 	for (ADoorPath* Door : LinkedDoors) {
-		if (IsValid(Door)) {
-			Door->SetDoorOpen();
+		if (!IsValid(Door) || Door->IsDoorOpen()) {
+			continue;
+		}
+
+		Door->SetDoorOpen();
+		if (!FirstOpenedDoor) {
+			FirstOpenedDoor = Door;
 		}
 	}
+	return FirstOpenedDoor;
 }
 
 void ALeverCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
-	if (!IsValid(Pawn)) {
+	AHugoPawn* Hugo = Cast<AHugoPawn>(Pawn);
+	if (!IsValid(Hugo) || !IsValid(GridManager)) {
 		return;
 	}
-	SetLinkedDoorsOpen(true);
+
+	ADoorPath* OpenedDoor = OpenLinkedDoors();
+	if (!IsValid(OpenedDoor)) {
+		return;
+	}
+
+	const FIntVector2 DoorOtherCell = (OpenedDoor->GridCellPositionA == CellCoordinates) ? OpenedDoor->GridCellPositionB : OpenedDoor->GridCellPositionA;
+	EGridDirection DoorDirection;
+	if (GridManager->GetDirectionBetweenCells(CellCoordinates, DoorOtherCell, DoorDirection)) {
+		Hugo->LookTowards(DoorDirection);
+	}
 }

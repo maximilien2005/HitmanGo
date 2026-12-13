@@ -32,6 +32,11 @@ void ADoorPath::BeginPlay() {
 	UpdateDoorOrientation();
 }
 
+void ADoorPath::RebuildSegments() {
+	Super::RebuildSegments();
+	UpdateDoorOrientation();
+}
+
 bool ADoorPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const {
 	return bIsOpen;
 }
