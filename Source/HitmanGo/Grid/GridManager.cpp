@@ -264,7 +264,7 @@ bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* Ignore
 	TArray<AMainPath*> PathActors;
 	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
 		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed()) {
+		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed() && !PathActor->IsEditorPreview()) {
 			PathActors.Add(PathActor);
 		}
 	}
@@ -482,6 +482,13 @@ void AGridManager::RefreshLevelLayout(AMainPath* IgnoredPath, AMainCell* Ignored
 
 	ResolvePathsToCells(IgnoredPath, IgnoredCell);
 	RefreshCellShapes(IgnoredPath);
+
+	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
+		AMainPath* PathActor = *Iterator;
+		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed()) {
+			PathActor->OnGridLayoutChanged(IgnoredCell);
+		}
+	}
 }
 
 void AGridManager::EnsureUniquePlayerTeam(AMasterPawn* CandidatePawn) {

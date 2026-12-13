@@ -5,6 +5,7 @@
 #include "MainPathComponent.generated.h"
 
 class AGridManager;
+class AMainCell;
 class AMasterPawn;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -59,8 +60,11 @@ public:
 	// Régénère uniquement les tuiles (sans bouger l'acteur) : utilisé au runtime
 	virtual void RebuildSegments();
 
+	virtual void OnGridLayoutChanged(const AMainCell* IgnoredCell) {}
+
 #if WITH_EDITOR
 	bool IsPendingDropPlacement() const { return bPendingDropPlacement; }
+	bool IsEditorPreview() const { return HasAnyFlags(RF_Transient) || bIsEditorPreviewActor; }
 #endif
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Grid Interaction")

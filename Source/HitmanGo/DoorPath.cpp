@@ -50,7 +50,11 @@ void ADoorPath::SetDoorOpen() {
 	OnDoorStateChanged(true);
 }
 
-bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell) const {
+void ADoorPath::OnGridLayoutChanged(const AMainCell* IgnoredCell) {
+	UpdateDoorOrientation(IgnoredCell);
+}
+
+bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell, const AMainCell* IgnoredCell) const {
 	UWorld* World = GetWorld();
 	if (!World) {
 		return false;
@@ -59,7 +63,7 @@ bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell) const {
 	// Fonctionne dans l'éditeur comme en jeu, sans dépendre de l'enregistrement dans la grille
 	for (TActorIterator<AMainCell> It(World); It; ++It) {
 		const AMainCell* Cell = *It;
-		if (!IsValid(Cell) || Cell->IsActorBeingDestroyed() || !Cell->FindComponentByClass<ULeverComponent>()) {
+		if (!IsValid(Cell) || Cell == IgnoredCell || Cell->IsActorBeingDestroyed() || !Cell->FindComponentByClass<ULeverComponent>()) {
 			continue;
 		}
 		if (Cell->CellCoordinates == GridCellPositionA || Cell->CellCoordinates == GridCellPositionB) {
@@ -70,7 +74,7 @@ bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell) const {
 	return false;
 }
 
-void ADoorPath::UpdateDoorOrientation() {
+void ADoorPath::UpdateDoorOrientation(const AMainCell* IgnoredCell) {
 	if (!IsValid(DoorRoot)) {
 		return;
 	}
@@ -78,7 +82,7 @@ void ADoorPath::UpdateDoorOrientation() {
 	// Côté visé : le levier s'il existe, sinon B par défaut
 	FIntVector2 TargetCell = GridCellPositionB;
 	FIntVector2 LeverCell;
-	if (FindLeverCell(LeverCell)) {
+	if (FindLeverCell(LeverCell, IgnoredCell)) {
 		TargetCell = LeverCell;
 	}
 

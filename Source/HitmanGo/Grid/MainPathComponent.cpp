@@ -292,7 +292,7 @@ void AMainPath::RemoveOverlappingPaths() {
 	TArray<AMainPath*> PathsToRemove;
 	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
 		AMainPath* OtherPath = *Iterator;
-		if (!IsValid(OtherPath) || OtherPath == this || OtherPath->IsActorBeingDestroyed()) {
+		if (!IsValid(OtherPath) || OtherPath == this || OtherPath->IsActorBeingDestroyed() || OtherPath->IsEditorPreview()) {
 			continue;
 		}
 
@@ -315,7 +315,7 @@ void AMainPath::RemoveOverlappingPaths() {
 void AMainPath::PostEditMove(bool bFinished) {
 	Super::PostEditMove(bFinished);
 
-	if (!bFinished || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
+	if (!bFinished || IsEditorPreview() || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
 		return;
 	}
 
@@ -344,7 +344,7 @@ void AMainPath::PostEditMove(bool bFinished) {
 void AMainPath::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (!FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
+	if (IsEditorPreview() || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
 		return;
 	}
 
@@ -354,7 +354,7 @@ void AMainPath::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 
 void AMainPath::Destroyed() {
 	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld()) {
+	if (World && !World->IsGameWorld() && !IsEditorPreview()) {
 		AGridManager* Manager = GridManager;
 		if (!IsValid(Manager)) {
 			Manager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));

@@ -22,6 +22,7 @@ public:
 	bool IsDoorOpen() const { return bIsOpen; }
 
 	virtual void RebuildSegments() override;
+	virtual void OnGridLayoutChanged(const AMainCell* IgnoredCell) override;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -55,8 +56,8 @@ protected:
 
 private:
 	// Tourne DoorRoot pour que son +Y local pointe vers le levier (vers B si aucun levier)
-	void UpdateDoorOrientation();
+	void UpdateDoorOrientation(const AMainCell* IgnoredCell = nullptr);
 
 	// Cherche une case avec un ULeverComponent sur A ou B. Renvoie false si aucune.
-	bool FindLeverCell(FIntVector2& OutLeverCell) const;
+	bool FindLeverCell(FIntVector2& OutLeverCell, const AMainCell* IgnoredCell) const;
 };
