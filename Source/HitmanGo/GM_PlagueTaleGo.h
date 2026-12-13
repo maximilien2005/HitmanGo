@@ -29,6 +29,15 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Turn Management")
 	void OnLevelCompleted();
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Levels")
+	TArray<TSoftObjectPtr<UWorld>> LevelSequence;
+
+	UFUNCTION(BlueprintCallable, Category = "Levels")
+	void RestartCurrentLevel();
+
+	UFUNCTION(BlueprintCallable, Category = "Levels")
+	void RestartFromFirstLevel();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -36,6 +45,9 @@ private:
 	virtual void InitGameState() override;
 	void GameOver();
 	void HandleVictory();
+	void StopGame();
+	int32 FindCurrentLevelIndex() const;
+	void OpenSequenceLevel(int32 LevelIndex);
 
 	void RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack);
 	void ClearMovingPawnsTracking();
