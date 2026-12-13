@@ -1,6 +1,7 @@
 #include "MainCellComponent.h"
-#include "GridManager.h"
-#include "MainPathComponent.h"
+#include "Grid/GridManager.h"
+#include "Path/MainPathComponent.h"
+
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"

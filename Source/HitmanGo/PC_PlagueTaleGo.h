@@ -1,15 +1,15 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "PC_PlagueTaleGo.generated.h"
 
-class UInputMappingContext;
+class UGridSubsystem_Base;
 class UInputAction;
-class AGridManager;
+class UInputMappingContext;
 
+// Controleur du joueur : un clic sur son pion affiche les cellules atteignables, un clic sur l'une d'elles lance le tour.
+// Tout le reste (tour des allies et des ennemis, victoire, defaite) est gere par UGridSubsystem_Base.
 UCLASS()
 class HITMANGO_API APC_PlagueTaleGo : public APlayerController
 {
@@ -18,7 +18,7 @@ class HITMANGO_API APC_PlagueTaleGo : public APlayerController
 public:
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Mapping")
 	UInputMappingContext* PlagueGoInputMapping;
-	
+
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Actions")
 	UInputAction* ClickAction;
 
@@ -30,7 +30,7 @@ private:
 	void OnClickStarted();
 
 	UPROPERTY(Transient)
-	AGridManager* GridManager;
+	TObjectPtr<UGridSubsystem_Base> GridSubsystem;
 
 	bool bIsPawnSelected = false;
 };

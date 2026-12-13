@@ -1,5 +1,5 @@
 #include "TeleportCellComponent.h"
-#include "GridManager.h"
+#include "Grid/GridManager.h"
 #include "Pawns/MasterPawn.h"
 #include "Pawns/PlayerPawn.h"
 #include "Pawns/HugoPawn.h"

@@ -1,98 +1,101 @@
 #include "PC_PlagueTaleGo.h"
-#include "Kismet/GameplayStatics.h"
-#include "Grid/GridManager.h"
-#include "EnhancedInputSubsystems.h"
 #include "EnhancedInputComponent.h"
-#include "InputMappingContext.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "InputAction.h"
-#include "GS_PlagueTaleGo.h"
-#include "Pawns/MasterPawn.h"
-#include "Pawns/PlayerPawn.h"
-#include "GM_PlagueTaleGo.h"
+#include "InputMappingContext.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Pawns/GridEntity_Base.h"
+#include "Grid/GridSubsystem_Base.h"
 
-void APC_PlagueTaleGo::BeginPlay() {
+void APC_PlagueTaleGo::BeginPlay()
+{
 	Super::BeginPlay();
 
-	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer())) {
-		if (ensure(IsValid(PlagueGoInputMapping))) {
-			Subsystem->AddMappingContext(PlagueGoInputMapping, 0);
+	UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (InputSubsystem)
+	{
+		if (ensure(IsValid(PlagueGoInputMapping)))
+		{
+			InputSubsystem->AddMappingContext(PlagueGoInputMapping, 0);
 		}
 	}
 
-	GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
-	if (!ensure(IsValid(GridManager))) {
-		return;
-	}
+	GridSubsystem = GetWorld()->GetSubsystem<UGridSubsystem_Base>();
+	ensure(IsValid(GridSubsystem));
 }
 
-void APC_PlagueTaleGo::SetupInputComponent() {
+void APC_PlagueTaleGo::SetupInputComponent()
+{
 	Super::SetupInputComponent();
 	UEnhancedInputComponent* EnhancedInputComponent = CastChecked<UEnhancedInputComponent>(InputComponent);
 
-	if (!ensure(IsValid(ClickAction))) {
+	if (!ensure(IsValid(ClickAction)))
+	{
 		return;
 	}
 	EnhancedInputComponent->BindAction(ClickAction, ETriggerEvent::Started, this, &APC_PlagueTaleGo::OnClickStarted);
 }
 
-void APC_PlagueTaleGo::OnClickStarted() {
-	UE_LOG(LogTemp, Log, TEXT("OnClickStarted"));
-	AGS_PlagueTaleGo* GS = GetWorld()->GetGameState<AGS_PlagueTaleGo>();
-	if (!ensure(IsValid(GS)) || !ensure(IsValid(GridManager)) || !ensure(IsValid(GridManager->ActivePlayerPawn))) {
+void APC_PlagueTaleGo::OnClickStarted()
+{
+	if (!ensure(IsValid(GridSubsystem)) || !ensure(IsValid(GridSubsystem->PlayerPawn)))
+	{
 		return;
 	}
 
-	if (GridManager->ActivePlayerPawn->bIsMovingSmoothly) {
+	// Pas le tour du joueur, ou quelqu'un bouge encore : le clic est ignore
+	if (!GridSubsystem->CanPlayerAct())
+	{
 		return;
 	}
 
-	GridManager->ClearCellHighlights();
+	AGridEntity_Base* PlayerPawn = GridSubsystem->PlayerPawn;
+	GridSubsystem->ClearCellHighlights();
 
-	if (GS->CurrentGamePhase == EGamePhase::PlayerTurn) {
-		FHitResult HitResult;
-		bool bGotHit = false;
+	FHitResult HitResult;
+	bool bGotHit = false;
 
-		FVector WorldOrigin;
-		FVector WorldDirection;
-		if (DeprojectMousePositionToWorld(WorldOrigin, WorldDirection)) {
-			const FVector TraceEnd = WorldOrigin + (WorldDirection * HitResultTraceDistance);
-			constexpr float ClickSphereRadius = 25.0f;
+	FVector WorldOrigin;
+	FVector WorldDirection;
+	if (DeprojectMousePositionToWorld(WorldOrigin, WorldDirection))
+	{
+		const FVector TraceEnd = WorldOrigin + (WorldDirection * HitResultTraceDistance);
+		constexpr float ClickSphereRadius = 25.0f;
 
-			bGotHit = UKismetSystemLibrary::SphereTraceSingle(
-				this,
-				WorldOrigin,
-				TraceEnd,
-				ClickSphereRadius,
-				UEngineTypes::ConvertToTraceType(ECC_Visibility),
-				false,
-				TArray<AActor*>(),
-				EDrawDebugTrace::None,
-				HitResult,
-				true
-			);
-		}
+		bGotHit = UKismetSystemLibrary::SphereTraceSingle(
+			this,
+			WorldOrigin,
+			TraceEnd,
+			ClickSphereRadius,
+			UEngineTypes::ConvertToTraceType(ECC_Visibility),
+			false,
+			TArray<AActor*>(),
+			EDrawDebugTrace::None,
+			HitResult,
+			true
+		);
+	}
 
-		const bool bHitPlayerPawn =
-			bGotHit &&
-			HitResult.GetActor() == GridManager->ActivePlayerPawn;
+	// Clic sur son pion : on affiche les cellules ou il peut aller
+	const bool bHitPlayerPawn = bGotHit && HitResult.GetActor() == PlayerPawn;
+	if (bHitPlayerPawn)
+	{
+		bIsPawnSelected = true;
+		GridSubsystem->ShowCellHighlights(GridSubsystem->GetConnectedCells(PlayerPawn->CurrentGridPosition, PlayerPawn));
+		return;
+	}
 
-		if (bHitPlayerPawn) {
-			bIsPawnSelected = true;
-			GridManager->ShowCellHighlights(GridManager->GetConnectedCells(GridManager->ActivePlayerPawn->CurrentGridPosition, GridManager->ActivePlayerPawn));
-			return;
-		}
-
-		if (bIsPawnSelected) {
-			FIntVector2 TargetCellCoords;
-			bool bIsValidCell = GridManager->WorldToGridLocation(HitResult.ImpactPoint, TargetCellCoords);
-			if (bGotHit && bIsValidCell && GridManager->ActivePlayerPawn->MoveToCell(TargetCellCoords)) {
-				AGM_PlagueTaleGo* GM = GetWorld()->GetAuthGameMode<AGM_PlagueTaleGo>();
-				if (!ensure(IsValid(GM))) {
-					return;
-				}
-				GM->StartPlayerMovement(GridManager->ActivePlayerPawn);
-			}
+	// Pion selectionne puis clic sur une cellule : le sous-systeme lance le tour
+	if (bIsPawnSelected && bGotHit)
+	{
+		FIntPoint TargetCellCoordinates;
+		if (GridSubsystem->GetCellAtWorldLocation(HitResult.ImpactPoint, TargetCellCoordinates))
+		{
+			GridSubsystem->RequestPlayerMove(TargetCellCoordinates);
 		}
 	}
+
 	bIsPawnSelected = false;
 }

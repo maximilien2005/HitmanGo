@@ -1,20 +1,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Grid/MainPathComponent.h"
+#include "Path/GridPath_Base.h"
 #include "DoorPath.generated.h"
 
 class USceneComponent;
 class UStaticMeshComponent;
 
 UCLASS(Blueprintable)
-class HITMANGO_API ADoorPath : public AMainPath {
+class HITMANGO_API ADoorPath : public AGridPath_Base
+{
 	GENERATED_BODY()
 
 public:
 	ADoorPath();
 
-	// Ouvre la porte (définitif). Appelée par ALeverCell.
+	// Ouvre la porte (definitif). Appelee par ALeverCell.
 	UFUNCTION(BlueprintCallable, Category = "Door")
 	void SetDoorOpen();
 
@@ -25,17 +26,20 @@ protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
-	virtual bool IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const override;
+	virtual bool IsPraticable_Implementation(AActor* MovingActor, FIntPoint FromCell) const override;
+
+	// Le chemin vient d'etre (re)lie : la porte se retourne vers son levier
+	virtual void OnSpanApplied() override;
 
 	// Le BP joue les animations (planche puis porte). Aucun corps C++.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Door")
 	void OnDoorStateChanged(bool bNewIsOpen);
 
-	// État de départ, réglable par porte dans le niveau. Modifié en jeu uniquement via SetDoorOpen.
+	// Etat de depart, reglable par porte dans le niveau. Modifie en jeu uniquement via SetDoorOpen.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door")
 	bool bIsOpen = false;
 
-	// Pivot de l'ensemble, orienté vers le levier
+	// Pivot de l'ensemble, oriente vers le levier
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> DoorRoot;
 
@@ -43,18 +47,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> FrameMesh;
 
-	// Planche qui bloque la porte, retirée par l'animation
+	// Planche qui bloque la porte, retiree par l'animation
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> PlankMesh;
 
-	// Porte + poignée, animée en rotation (pivot réglé dans le BP)
+	// Porte + poignee, animee en rotation (pivot regle dans le BP)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> DoorMesh;
 
 private:
-	// Tourne DoorRoot pour que son +Y local pointe vers le levier (vers B si aucun levier)
+	// Tourne DoorRoot pour que son +Y local pointe vers le levier (vers la cellule B si aucun levier)
 	void UpdateDoorOrientation();
 
-	// Cherche une ALeverCell posée sur A ou B. Renvoie false si aucune.
-	bool FindLeverCell(FIntVector2& OutLeverCell) const;
+	// Cherche une ALeverCell posee sur la cellule A ou B. Renvoie false si aucune.
+	bool FindLeverCell(FIntPoint& OutLeverCell) const;
 };

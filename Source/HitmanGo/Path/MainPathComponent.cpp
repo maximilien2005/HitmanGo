@@ -1,6 +1,6 @@
 #include "MainPathComponent.h"
-#include "GridManager.h"
-#include "MainCellComponent.h"
+#include "Grid/GridManager.h"
+#include "Cells/MainCellComponent.h"
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -60,6 +60,20 @@ AMainCell* AMainPath::GetOtherCell(const AMainCell* ActualCell) const {
 	return nullptr;
 }
 
+FRotator AMainPath::ComputeVisualRotation(EGridDirection Direction) const {
+	FRotator Rot = IsValid(GridManager) ? GridManager->DirectionToWorldRotation(Direction) : FRotator::ZeroRotator;
+
+	const bool bAlongX = (Direction == EGridDirection::North || Direction == EGridDirection::South);
+	Rot.Yaw += bAlongX ? YawOffsetAxisX : YawOffsetAxisY;
+
+	if (bFlipFacing) {
+		Rot.Yaw += 180.0f;
+	}
+
+	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw);
+	return Rot;
+}
+
 bool AMainPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const {
 	return true;
 }
@@ -114,16 +128,18 @@ void AMainPath::RebuildSegments() {
 		return;
 	}
 
-	const FRotator WorldRot = GridManager->DirectionToWorldRotation(DirAToB);
-	SetActorLocationAndRotation(MidWorld, WorldRot);
+	// Rotation visuelle (offset par axe + flip). La logique de direction reste inchangée.
+	const FRotator VisualRot = ComputeVisualRotation(DirAToB);
+	SetActorLocationAndRotation(MidWorld, VisualRot);
 
 	const int32 GridSteps = FMath::Abs(CoordsB.X - CoordsA.X) + FMath::Abs(CoordsB.Y - CoordsA.Y);
 	const int32 EmptySlots = FMath::Max(1, GridSteps - 1);
 
 	if (IsValid(SegmentMesh)) {
 		PathMesh->SetVisibility(false, false);
+		PathMesh->SetRelativeScale3D(FVector::OneVector);
 
-		const FIntVector2 StepOffset = AGridManager::DirectionToOffset(DirAToB);
+		const FIntVector2 StepOffset = GridManager->DirectionToOffset(DirAToB);
 		for (int32 i = 1; i < GridSteps; ++i) {
 			FIntVector2 SlotCoords(CoordsA.X + StepOffset.X * i, CoordsA.Y + StepOffset.Y * i);
 			FVector SlotWorldPos = GridManager->GridToWorldLocation(SlotCoords);
@@ -135,14 +151,21 @@ void AMainPath::RebuildSegments() {
 			Seg->SetCollisionResponseToAllChannels(ECR_Ignore);
 			Seg->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 			Seg->RegisterComponent();
-			Seg->SetWorldLocationAndRotation(SlotWorldPos, WorldRot);
+			Seg->SetWorldLocationAndRotation(SlotWorldPos, VisualRot);
 
 			SegmentComponents.Add(Seg);
 		}
 	}
 	else if (IsValid(PathMesh)) {
 		PathMesh->SetVisibility(true, false);
-		PathMesh->SetRelativeScale3D(FVector(static_cast<float>(EmptySlots), 1.0f, 1.0f));
+
+		// L'axe local qui longe le chemin dépend de l'offset appliqué (90° => axe Y local)
+		const bool bAlongX = (DirAToB == EGridDirection::North || DirAToB == EGridDirection::South);
+		const float AppliedOffset = bAlongX ? YawOffsetAxisX : YawOffsetAxisY;
+		const bool bLocalYAlongPath = (FMath::Abs(FMath::RoundToInt(AppliedOffset / 90.0f)) % 2) == 1;
+
+		const float Stretch = static_cast<float>(EmptySlots);
+		PathMesh->SetRelativeScale3D(bLocalYAlongPath ? FVector(1.0f, Stretch, 1.0f) : FVector(Stretch, 1.0f, 1.0f));
 	}
 }
 
@@ -324,6 +347,9 @@ void AMainPath::ResolvePathConnections() {
 				if (IsValid(SplitPath)) {
 					SplitPath->SegmentMesh = SegmentMesh;
 					SplitPath->GridManager = GridManager;
+					SplitPath->YawOffsetAxisX = YawOffsetAxisX;
+					SplitPath->YawOffsetAxisY = YawOffsetAxisY;
+					SplitPath->bFlipFacing = bFlipFacing;
 					SplitPath->CellA = SubA;
 					SplitPath->CellB = SubB;
 
@@ -415,7 +441,7 @@ void AMainPath::SnapToNearestCellInEditor() {
 
 	SetActorLocationAndRotation(
 		GridManager->GetActorTransform().TransformPosition(SnappedLocal),
-		GridManager->DirectionToWorldRotation(InitialDir)
+		ComputeVisualRotation(InitialDir)
 	);
 }
 #endif

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "GridTypes.h"
+#include "Grid/GridTypes.h"
 #include "MainCellComponent.generated.h"
 
 class AGridManager;

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "GridTypes.h"
+#include "Grid/GridTypes.h"
 #include "MainPathComponent.generated.h"
 
 class AGridManager;
@@ -41,6 +41,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid")
 	EGridDirection PathAxis = EGridDirection::North;
 
+	// --- Rotation visuelle (purement cosmétique, n'affecte pas la logique de grille) ---
+
+	// Décalage de rotation (yaw, en degrés) pour les chemins sur l'axe X (Nord/Sud)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Visual")
+	float YawOffsetAxisX = 90.0f;
+
+	// Décalage de rotation (yaw, en degrés) pour les chemins sur l'axe Y (Est/Ouest)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Visual")
+	float YawOffsetAxisY = 0.0f;
+
+	// Inverse le devant et le derrière du chemin (+180°)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Visual")
+	bool bFlipFacing = false;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> SegmentComponents;
 
@@ -49,6 +63,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid")
 	AMainCell* GetOtherCell(const AMainCell* ActualCell) const;
+
+	// Rotation monde finale (direction + offset de l'axe + flip)
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Visual")
+	FRotator ComputeVisualRotation(EGridDirection Direction) const;
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Grid Interaction")
 	bool IsPraticable(AActor* MovingActor, FIntVector2 FromCell) const;

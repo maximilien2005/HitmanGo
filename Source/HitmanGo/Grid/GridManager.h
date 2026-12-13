@@ -46,6 +46,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | MapParameters", meta = (ClampMin = "0.0"))
 	float PairedPawnsSlotOffset = 0.0f;
 
+	// Quel sens de la grille est considéré comme "Haut" (Nord). Bas (Sud) = l'opposé.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | Directions")
+	EGridAxis NorthAxis = EGridAxis::PlusX;
+
+	// Quel sens de la grille est considéré comme "Droite" (Est). Gauche (Ouest) = l'opposé.
+	// Doit être sur l'autre axe que le Nord (corrigé automatiquement sinon).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Editable | Directions")
+	EGridAxis EastAxis = EGridAxis::PlusY;
+
 	// Toutes les cellules du niveau, retrouvables par leurs coordonnées de grille
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MapParameters | Runtime")
 	TMap<FIntVector2, AMainCell*> RuntimeCells;
@@ -110,11 +119,15 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Direction")
 	static EGridDirection GetOppositeDirection(EGridDirection Direction);
 
+	// Décalage de grille correspondant à une direction (dépend de NorthAxis / EastAxis)
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Direction")
-	static FIntVector2 DirectionToOffset(EGridDirection Direction);
+	FIntVector2 DirectionToOffset(EGridDirection Direction) const;
+
+	// Convertit un sens d'axe en décalage de grille
+	static FIntVector2 AxisToOffset(EGridAxis Axis);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Direction")
-	static FRotator DirectionToLocalRotation(EGridDirection Direction);
+	FRotator DirectionToLocalRotation(EGridDirection Direction) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Grid | Direction")
 	FRotator DirectionToWorldRotation(EGridDirection Direction) const;

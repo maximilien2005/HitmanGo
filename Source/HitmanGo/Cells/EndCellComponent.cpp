@@ -1,6 +1,6 @@
 #include "EndCellComponent.h"
 #include "GM_PlagueTaleGo.h"
-#include "GridManager.h"
+#include "Grid/GridManager.h"
 #include "Pawns/MasterPawn.h"
 #include "Pawns/HugoPawn.h"
 bool AEndCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {

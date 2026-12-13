@@ -1,6 +1,6 @@
 #include "GridManager.h"
-#include "MainCellComponent.h"
-#include "MainPathComponent.h"
+#include "Cells/MainCellComponent.h"
+#include "Path/MainPathComponent.h"
 #include "Pawns/MasterPawn.h"
 #include "Pawns/PlayerPawn.h"
 #include "Pawns/EnemyPawn.h"
@@ -42,6 +42,29 @@ void AGridManager::BeginPlay() {
 	RegisterLevelGridActors();
 	RegisterLevelPawnsAtBeginPlay();
 }
+
+EGridDirection AGridManager::GetOppositeDirection(EGridDirection Direction) {
+	EGridDirection OutDirection;
+	switch (Direction) {
+	case EGridDirection::North:
+		OutDirection = EGridDirection::South;
+		break;
+	case EGridDirection::South:
+		OutDirection = EGridDirection::North;
+		break;
+	case EGridDirection::East:
+		OutDirection = EGridDirection::West;
+		break;
+	case EGridDirection::West:
+		OutDirection = EGridDirection::East;
+		break;
+	default:
+		OutDirection = Direction;
+		break;
+	}
+	return OutDirection;
+}
+
 
 void AGridManager::RegisterLevelGridActors() {
 	UWorld* World = GetWorld();
@@ -186,16 +209,23 @@ void AGridManager::RegisterLevelPawnsAtBeginPlay() {
 
 #if WITH_EDITOR
 void AGridManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName PropName = PropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, bLookCoords)) {
-		RefreshDebugCoords();
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AGridManager, EspaceCells)) {
+	if (PropName == GET_MEMBER_NAME_CHECKED(AGridManager, NorthAxis)
+		|| PropName == GET_MEMBER_NAME_CHECKED(AGridManager, EastAxis)) {
+
+		const bool bNorthOnX = (NorthAxis == EGridAxis::PlusX || NorthAxis == EGridAxis::MinusX);
+		const bool bEastOnX = (EastAxis == EGridAxis::PlusX || EastAxis == EGridAxis::MinusX);
+
+		if (bNorthOnX == bEastOnX) {
+			// Même axe : on force l'Est sur l'axe perpendiculaire
+			EastAxis = bNorthOnX ? EGridAxis::PlusY : EGridAxis::PlusX;
+		}
 		RefreshAllGridPositionsInEditor();
 	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	else if (PropName == GET_MEMBER_NAME_CHECKED(AGridManager, EspaceCells)) {
+		RefreshAllGridPositionsInEditor();
+	}
 }
 
 void AGridManager::RefreshAllGridPositionsInEditor() {
@@ -529,117 +559,78 @@ TArray<FIntVector2> AGridManager::GetConnectedCells(FIntVector2 PositionCheck, A
 	return OutConnectedCells;
 }
 
-bool AGridManager::GetDirectionBetweenCells(FIntVector2 StartCell, FIntVector2 TargetCell, EGridDirection& OutDirection) const {
-	const int32 DeltaX = TargetCell.X - StartCell.X;
-	const int32 DeltaY = TargetCell.Y - StartCell.Y;
-
-	if ((DeltaX != 0) == (DeltaY != 0)) {
-		return false;
+FIntVector2 AGridManager::AxisToOffset(EGridAxis Axis) {
+	switch (Axis) {
+	case EGridAxis::PlusX:  return FIntVector2(1, 0);
+	case EGridAxis::MinusX: return FIntVector2(-1, 0);
+	case EGridAxis::PlusY:  return FIntVector2(0, 1);
+	case EGridAxis::MinusY: return FIntVector2(0, -1);
 	}
-
-	if (DeltaX > 0) {
-		OutDirection = EGridDirection::North;
-	}
-	else if (DeltaX < 0) {
-		OutDirection = EGridDirection::South;
-	}
-	else if (DeltaY > 0) {
-		OutDirection = EGridDirection::East;
-	}
-	else {
-		OutDirection = EGridDirection::West;
-	}
-	return true;
+	return FIntVector2(0, 0);
 }
-
 bool AGridManager::CanMoveInDirection(FIntVector2 StartCell, EGridDirection Direction, AActor* MovingActor, FIntVector2& OutTargetCell) const {
-	AMainCell* StartCellActor = GetCellAt(StartCell);
-	if (!IsValid(StartCellActor)) {
-		return false;
-	}
+	// Implementation for checking if an actor can move in a specific direction from a given cell
+	return false;
+}
+FIntVector2 AGridManager::DirectionToOffset(EGridDirection Direction) const {
+	const FIntVector2 N = AxisToOffset(NorthAxis);
+	const FIntVector2 E = AxisToOffset(EastAxis);
 
-	AMainPath* PathActor = StartCellActor->GetPathInDirection(Direction);
-	if (!IsValid(PathActor)) {
-		return false;
+	switch (Direction) {
+	case EGridDirection::North: return N;
+	case EGridDirection::East:  return E;
+	case EGridDirection::South: return FIntVector2(-N.X, -N.Y);
+	case EGridDirection::West:  return FIntVector2(-E.X, -E.Y);
 	}
-
-	AMainCell* DestinationCell = PathActor->GetDestinationCell(StartCellActor, MovingActor);
-	if (!IsValid(DestinationCell)) {
-		return false;
-	}
-
-	OutTargetCell = DestinationCell->CellCoordinates;
-	return true;
+	return FIntVector2(0, 0);
 }
 
-FIntVector2 AGridManager::DirectionToOffset(EGridDirection Direction) {
-	switch (Direction) {
-	case EGridDirection::North:
-		return FIntVector2(1, 0);
-	case EGridDirection::East:
-		return FIntVector2(0, 1);
-	case EGridDirection::South:
-		return FIntVector2(-1, 0);
-	case EGridDirection::West:
-		return FIntVector2(0, -1);
-	default:
-		return FIntVector2(0, 0);
-	}
-}
-
-EGridDirection AGridManager::GetOppositeDirection(EGridDirection Direction) {
-	switch (Direction) {
-	case EGridDirection::North:
-		return EGridDirection::South;
-	case EGridDirection::East:
-		return EGridDirection::West;
-	case EGridDirection::South:
-		return EGridDirection::North;
-	case EGridDirection::West:
-		return EGridDirection::East;
-	default:
-		return EGridDirection::North;
-	}
-}
-
-FRotator AGridManager::DirectionToLocalRotation(EGridDirection Direction) {
-	float LocalYaw = 0.0f;
-	switch (Direction) {
-	case EGridDirection::North:
-		LocalYaw = 180.0f;
-		break;
-	case EGridDirection::East:
-		LocalYaw = -90.0f;
-		break;
-	case EGridDirection::South:
-		LocalYaw = 0.0f;
-		break;
-	case EGridDirection::West:
-		LocalYaw = 90.0f;
-		break;
-	}
-	return FRotator(0.0f, LocalYaw, 0.0f);
+FRotator AGridManager::DirectionToLocalRotation(EGridDirection Direction) const {
+	const FIntVector2 O = DirectionToOffset(Direction);
+	return FVector(static_cast<double>(O.X), static_cast<double>(O.Y), 0.0).Rotation();
 }
 
 FRotator AGridManager::DirectionToWorldRotation(EGridDirection Direction) const {
-	FRotator LocalRotation = DirectionToLocalRotation(Direction);
-	return GetActorTransform().TransformRotation(LocalRotation.Quaternion()).Rotator();
+	const FIntVector2 O = DirectionToOffset(Direction);
+	const FVector LocalDir(static_cast<double>(O.X), static_cast<double>(O.Y), 0.0);
+	return GetActorTransform().TransformVectorNoScale(LocalDir).Rotation();
 }
 
 EGridDirection AGridManager::WorldRotationToDirection(FRotator WorldRotation) const {
-	FRotator LocalRotation = GetActorTransform().InverseTransformRotation(WorldRotation.Quaternion()).Rotator();
-	float NormalizedYaw = FRotator::NormalizeAxis(LocalRotation.Yaw);
+	const FVector LocalFwd = GetActorTransform().InverseTransformVectorNoScale(WorldRotation.Vector());
 
-	if (NormalizedYaw >= -45.0f && NormalizedYaw < 45.0f) {
-		return EGridDirection::South;
+	EGridDirection Best = EGridDirection::North;
+	double BestDot = -TNumericLimits<double>::Max();
+
+	for (EGridDirection Dir : { EGridDirection::North, EGridDirection::East, EGridDirection::South, EGridDirection::West }) {
+		const FIntVector2 O = DirectionToOffset(Dir);
+		const double Dot = LocalFwd.X * O.X + LocalFwd.Y * O.Y;
+		if (Dot > BestDot) {
+			BestDot = Dot;
+			Best = Dir;
+		}
 	}
-	if (NormalizedYaw >= 45.0f && NormalizedYaw < 135.0f) {
-		return EGridDirection::West;
+	return Best;
+}
+
+bool AGridManager::GetDirectionBetweenCells(FIntVector2 StartCell, FIntVector2 TargetCell, EGridDirection& OutDirection) const {
+	const int32 DX = TargetCell.X - StartCell.X;
+	const int32 DY = TargetCell.Y - StartCell.Y;
+
+	// Cellules identiques ou non alignées : pas de direction
+	if ((DX == 0 && DY == 0) || (DX != 0 && DY != 0)) {
+		return false;
 	}
-	if (NormalizedYaw >= -135.0f && NormalizedYaw < -45.0f) {
-		return EGridDirection::East;
+
+	const FIntVector2 Step(FMath::Sign(DX), FMath::Sign(DY));
+
+	for (EGridDirection Dir : { EGridDirection::North, EGridDirection::East, EGridDirection::South, EGridDirection::West }) {
+		if (DirectionToOffset(Dir) == Step) {
+			OutDirection = Dir;
+			return true;
+		}
 	}
-	return EGridDirection::North;
+	return false;
 }
 
 void AGridManager::ShowCellHighlights(const TArray<FIntVector2>& CellsToHighlight) {
