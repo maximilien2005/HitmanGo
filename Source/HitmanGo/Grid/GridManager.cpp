@@ -134,6 +134,15 @@ void AGridManager::RegisterLevelGridActors() {
 
 	// Table de liens (case -> direction -> chemin / case d'arrivée) + forme des cases
 	RefreshCellShapes();
+
+
+	TArray<AMasterPawn*> Pawns;
+	for (const TPair<FIntVector2, AMainCell*>& CellPair : RuntimeCells) {
+		if (!ConnectedCellCoordinates.Contains(CellPair.Key)) {
+			OrphanCells.Add(CellPair.Value);
+		}
+	}
+
 }
 
 void AGridManager::RegisterLevelPawnsAtBeginPlay() {
@@ -483,10 +492,10 @@ void AGridManager::RefreshLevelLayout(AMainPath* IgnoredPath, AMainCell* Ignored
 	ResolvePathsToCells(IgnoredPath, IgnoredCell);
 	RefreshCellShapes(IgnoredPath);
 
-	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
-		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed()) {
-			PathActor->OnGridLayoutChanged(IgnoredCell);
+	for (TActorIterator<AMasterPawn> Iterator(World); Iterator; ++Iterator) {
+		AMasterPawn* PawnActor = *Iterator;
+		if (IsValid(PawnActor) && !PawnActor->IsActorBeingDestroyed()) {
+			PawnActor->SetActorLocation(GridToWorldLocation(PawnActor->CurrentGridPosition));
 		}
 	}
 }
@@ -996,6 +1005,7 @@ void AGridManager::RefreshCellShapes(AMainPath* IgnoredPath) {
 		AMainCell* CellActor = *Iterator;
 		if (IsValid(CellActor) && !CellActor->IsActorBeingDestroyed()) {
 			CellActor->ApplyConnectionMask(ComputeConnectionMask(CellActor->CellCoordinates));
+			CellActor->SetActorLocation(GridToWorldLocation(CellActor->CellCoordinates));
 		}
 	}
 }

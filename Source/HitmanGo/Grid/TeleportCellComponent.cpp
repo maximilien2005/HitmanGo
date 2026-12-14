@@ -67,7 +67,7 @@ void ATeleportCell::UpdateSymbols() {
 	}
 
 	const FRotator GridRotation = GridManager->GetActorRotation();
-	const FVector UpOffset = GridManager->GetActorUpVector() * SymbolZOffset;
+	const FVector UpOffset = GridManager->GetActorUpVector() * SymbolZOffset + FVector(0, 0, 1);
 	const FLinearColor PairColor = GetPairColor();
 
 	if (IsValid(EntrySymbolMesh)) {
