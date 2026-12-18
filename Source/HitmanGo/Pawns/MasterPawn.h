@@ -98,6 +98,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Grid")
 	AGridManager* GridManager = nullptr;
 
+
+
 #if WITH_EDITOR
 	void SnapToNearestGridCellInEditor();
 #endif
