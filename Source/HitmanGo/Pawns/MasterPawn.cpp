@@ -248,6 +248,14 @@ void AMasterPawn::TurnAround() {
 	SetFacingDirection(AGridManager::GetOppositeDirection(CurrentDirection));
 }
 
+void AMasterPawn::LookTowards(EGridDirection Direction) {
+	// Le joueur ne tourne pas et la direction d'un ennemi pilote sa patrouille
+	if (PawnTeam == EPawnTeam::Ally) {
+		// Appel direct à la version de base : celle de Hugo refuse de tourner quand il n'est pas lié
+		AMasterPawn::SetFacingDirection(Direction);
+	}
+}
+
 bool AMasterPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 	if (!ensure(IsValid(GridManager))) {
 		return false;
@@ -269,8 +277,9 @@ bool AMasterPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, false);
 	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, false);
 
-	GridManager->TriggerCell(TargetCellCoords, this);
+	// Les suiveurs (Hugo) arrivent avant que la case ne s'active
 	OnPawnMovedToCell.Broadcast(this, TargetCellCoords);
+	GridManager->TriggerCell(TargetCellCoords, this);
 
 	return true;
 }
@@ -329,5 +338,5 @@ void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDest
 		GridManager->TriggerCell(TargetCellCoords, this);
 	}
 
-	OnPawnMovedToCell.Broadcast(this, TargetCellCoords);
+	OnPawnTeleported.Broadcast(this, TargetCellCoords);
 }

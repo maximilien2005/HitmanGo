@@ -9,6 +9,7 @@ AHugoPawn::AHugoPawn() {
 void AHugoPawn::SetLinkedTarget(AMasterPawn* NewTarget) {
 	if (IsValid(LinkedTargetPawn)) {
 		LinkedTargetPawn->OnPawnMovedToCell.RemoveDynamic(this, &AHugoPawn::HandleTargetMoved);
+		LinkedTargetPawn->OnPawnTeleported.RemoveDynamic(this, &AHugoPawn::HandleTargetTeleported);
 		LinkedTargetPawn->OnPawnRotated.RemoveDynamic(this, &AHugoPawn::HandleTargetRotated);
 	}
 
@@ -16,6 +17,7 @@ void AHugoPawn::SetLinkedTarget(AMasterPawn* NewTarget) {
 
 	if (IsValid(LinkedTargetPawn)) {
 		LinkedTargetPawn->OnPawnMovedToCell.AddDynamic(this, &AHugoPawn::HandleTargetMoved);
+		LinkedTargetPawn->OnPawnTeleported.AddDynamic(this, &AHugoPawn::HandleTargetTeleported);
 		LinkedTargetPawn->OnPawnRotated.AddDynamic(this, &AHugoPawn::HandleTargetRotated);
 	}
 
@@ -71,6 +73,15 @@ void AHugoPawn::HandleTargetMoved(AMasterPawn* MovedTarget, FIntVector2 NewTarge
 	}
 
 	Super::MoveToCell(NewTargetCoords);
+}
+
+void AHugoPawn::HandleTargetTeleported(AMasterPawn* TeleportedTarget, FIntVector2 NewTargetCoords) {
+	if (!IsValid(TeleportedTarget) || TeleportedTarget != LinkedTargetPawn) {
+		return;
+	}
+
+	// Hugo ne marche pas vers la destination : il vérifie seulement s'ils sont encore sur la même case
+	RefreshAttachmentState(true);
 }
 
 void AHugoPawn::HandleTargetRotated(AMasterPawn* RotatedTarget, EGridDirection NewTargetDirection) {

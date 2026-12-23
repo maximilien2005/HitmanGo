@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Pawns/MasterPawn.h"
 #include "LeverComponent.generated.h"
 
 class ADoorPath;
@@ -15,11 +16,13 @@ class HITMANGO_API ULeverComponent : public UActorComponent {
 public:
 	ULeverComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lever")
-	bool bHugoCanActivate = true;
+	// Pions précis du niveau qui peuvent activer le levier
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Lever")
+	TArray<TObjectPtr<AMasterPawn>> AcceptedPawns;
 
+	// Équipes qui peuvent activer le levier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lever")
-	bool bAmiciaCanActivate = true;
+	TArray<EPawnTeam> AcceptedTeams;
 
 	UFUNCTION(BlueprintPure, Category = "Lever")
 	bool CanBeActivatedBy(AMasterPawn* Pawn) const;

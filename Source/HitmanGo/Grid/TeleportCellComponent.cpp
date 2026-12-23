@@ -2,7 +2,6 @@
 #include "GridManager.h"
 #include "Pawns/MasterPawn.h"
 #include "Pawns/PlayerPawn.h"
-#include "Pawns/HugoPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
@@ -25,17 +24,40 @@ bool ATeleportCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {
 }
 
 void ATeleportCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
-	if (!IsValid(Pawn) || !IsValid(GridManager) || !IsValid(GridManager->ActiveHugoPawn)) {
+	if (!IsValid(Pawn) || !IsValid(GridManager) || TargetPosition == CellCoordinates
+		|| !GridManager->RuntimeCells.Contains(TargetPosition)) {
 		return;
 	}
 
-	AHugoPawn* Hugo = GridManager->ActiveHugoPawn;
-	if (Hugo->bIsAttachedToTarget && TargetPosition != CellCoordinates) {
-		Hugo->QueueTeleport(TargetPosition, true);
+	// Les deux groupes sont relevés AVANT toute téléportation : personne ne fait l'aller-retour
+	const TArray<AMasterPawn*> Departing = GetTeleportablePawns(CellCoordinates);
+	const TArray<AMasterPawn*> Returning = GetTeleportablePawns(TargetPosition);
+
+	// Rien à échanger : on n'interrompt pas l'animation de marche en replaçant les pions
+	if (Departing.IsEmpty() && Returning.IsEmpty()) {
+		return;
 	}
-	else if (!Hugo->bIsAttachedToTarget && Hugo->CurrentGridPosition == TargetPosition) {
-		Hugo->QueueTeleport(CellCoordinates, false);
+
+	for (AMasterPawn* DepartingPawn : Departing) {
+		DepartingPawn->TeleportToCell(TargetPosition, false);
 	}
+	for (AMasterPawn* ReturningPawn : Returning) {
+		ReturningPawn->TeleportToCell(CellCoordinates, false);
+	}
+
+	// Replace les pions une fois que tout le monde est arrivé
+	GridManager->RefreshCellPawnOffsets(CellCoordinates, true);
+	GridManager->RefreshCellPawnOffsets(TargetPosition, true);
+}
+
+TArray<AMasterPawn*> ATeleportCell::GetTeleportablePawns(FIntVector2 Cell) const {
+	TArray<AMasterPawn*> Result;
+	for (AMasterPawn* PawnOnCell : GridManager->GetPawnsOnCell(Cell)) {
+		if (IsValid(PawnOnCell) && (AcceptedPawns.Contains(PawnOnCell) || AcceptedTeams.Contains(PawnOnCell->PawnTeam))) {
+			Result.Add(PawnOnCell);
+		}
+	}
+	return Result;
 }
 
 void ATeleportCell::OnConstruction(const FTransform& Transform) {

@@ -12,6 +12,7 @@ class AMasterPawn;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPawnMovementFinished, AMasterPawn*, FinishedPawn);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPawnMovedToCell, AMasterPawn*, MovedPawn, FIntVector2, NewCellCoords);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPawnTeleported, AMasterPawn*, TeleportedPawn, FIntVector2, NewCellCoords);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPawnRotated, AMasterPawn*, RotatedPawn, EGridDirection, NewDirection);
 
 UENUM(BlueprintType)
@@ -67,6 +68,9 @@ public:
 	FOnPawnMovedToCell OnPawnMovedToCell;
 
 	UPROPERTY(BlueprintAssignable, Category = "Grid | Movement")
+	FOnPawnTeleported OnPawnTeleported;
+
+	UPROPERTY(BlueprintAssignable, Category = "Grid | Movement")
 	FOnPawnRotated OnPawnRotated;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grid | Team")
@@ -116,6 +120,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Grid | Direction")
 	void TurnAround();
+
+	// Regard purement visuel vers une direction (alliés seulement), même si Hugo n'est pas lié
+	UFUNCTION(BlueprintCallable, Category = "Grid | Direction")
+	void LookTowards(EGridDirection Direction);
 
 	UFUNCTION(BlueprintCallable, Category = "Grid")
 	virtual bool MoveToCell(FIntVector2 TargetCellCoords);

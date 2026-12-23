@@ -39,5 +39,8 @@ protected:
 	void HandleTargetMoved(AMasterPawn* MovedTarget, FIntVector2 NewTargetCoords);
 
 	UFUNCTION()
+	void HandleTargetTeleported(AMasterPawn* TeleportedTarget, FIntVector2 NewTargetCoords);
+
+	UFUNCTION()
 	void HandleTargetRotated(AMasterPawn* RotatedTarget, EGridDirection NewTargetDirection);
 };

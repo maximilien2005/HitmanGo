@@ -2,18 +2,17 @@
 #include "DoorPath.h"
 #include "Grid/GridManager.h"
 #include "Grid/MainCellComponent.h"
-#include "Pawns/HugoPawn.h"
-#include "Pawns/PlayerPawn.h"
 
 ULeverComponent::ULeverComponent() {
 	PrimaryComponentTick.bCanEverTick = false;
+	AcceptedTeams = { EPawnTeam::Player, EPawnTeam::Ally };
 }
 
 bool ULeverComponent::CanBeActivatedBy(AMasterPawn* Pawn) const {
 	if (!IsValid(Pawn)) {
 		return false;
 	}
-	return (bHugoCanActivate && Pawn->IsA<AHugoPawn>()) || (bAmiciaCanActivate && Pawn->IsA<APlayerPawn>());
+	return AcceptedPawns.Contains(Pawn) || AcceptedTeams.Contains(Pawn->PawnTeam);
 }
 
 AMainCell* ULeverComponent::GetOwningCell() const {
@@ -59,14 +58,13 @@ void ULeverComponent::ActivateLever(AMasterPawn* Pawn) {
 	}
 
 	ADoorPath* OpenedDoor = OpenLinkedDoors();
-	AHugoPawn* Hugo = Cast<AHugoPawn>(Pawn);
-	if (!IsValid(OpenedDoor) || !IsValid(Hugo)) {
+	if (!IsValid(OpenedDoor)) {
 		return;
 	}
 
 	const FIntVector2 DoorOtherCell = (OpenedDoor->GridCellPositionA == Cell->CellCoordinates) ? OpenedDoor->GridCellPositionB : OpenedDoor->GridCellPositionA;
 	EGridDirection DoorDirection;
 	if (Cell->GridManager->GetDirectionBetweenCells(Cell->CellCoordinates, DoorOtherCell, DoorDirection)) {
-		Hugo->LookTowards(DoorDirection);
+		Pawn->LookTowards(DoorDirection);
 	}
 }
