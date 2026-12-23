@@ -64,7 +64,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Grid Interaction")
 	void ExecuteCellLogic(AMasterPawn* Pawn);
 	virtual void ExecuteCellLogic_Implementation(AMasterPawn* Pawn);
-
+	void SnapToNearestCellInEditor(bool bRefreshLayout = true);
 protected:
 	virtual void PostActorCreated() override;
 
@@ -73,6 +73,6 @@ protected:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void Destroyed() override;
 
-	void SnapToNearestCellInEditor(bool bRefreshLayout = true);
+	
 #endif
 };

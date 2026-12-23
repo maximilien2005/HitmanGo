@@ -7,6 +7,7 @@
 #include "Pawns/HugoPawn.h"
 #include "GM_PlagueTaleGo.h"
 #include "HitmanGo.h"
+#include "LeverComponent.h"
 #include "Engine/Engine.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -133,6 +134,15 @@ void AGridManager::RegisterLevelGridActors() {
 
 	// Table de liens (case -> direction -> chemin / case d'arrivée) + forme des cases
 	RefreshCellShapes();
+
+
+	TArray<AMasterPawn*> Pawns;
+	for (const TPair<FIntVector2, AMainCell*>& CellPair : RuntimeCells) {
+		if (!ConnectedCellCoordinates.Contains(CellPair.Key)) {
+			OrphanCells.Add(CellPair.Value);
+		}
+	}
+
 }
 
 void AGridManager::RegisterLevelPawnsAtBeginPlay() {
@@ -263,7 +273,7 @@ bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* Ignore
 	TArray<AMainPath*> PathActors;
 	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
 		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed()) {
+		if (IsValid(PathActor) && PathActor != IgnoredPath && !PathActor->IsActorBeingDestroyed() && !PathActor->IsEditorPreview()) {
 			PathActors.Add(PathActor);
 		}
 	}
@@ -484,6 +494,13 @@ void AGridManager::RefreshLevelLayout(AMainPath* IgnoredPath, AMainCell* Ignored
 
 	ResolvePathsToCells(IgnoredPath, IgnoredCell);
 	RefreshCellShapes(IgnoredPath);
+
+	for (TActorIterator<AMasterPawn> Iterator(World); Iterator; ++Iterator) {
+		AMasterPawn* PawnActor = *Iterator;
+		if (IsValid(PawnActor) && !PawnActor->IsActorBeingDestroyed()) {
+			PawnActor->SetActorLocation(GridToWorldLocation(PawnActor->CurrentGridPosition));
+		}
+	}
 }
 
 void AGridManager::EnsureUniquePlayerTeam(AMasterPawn* CandidatePawn) {
@@ -904,8 +921,20 @@ void AGridManager::TriggerCell(FIntVector2 CellCoords, AMasterPawn* TargetPawn) 
 
 	if (RuntimeCells.Contains(CellCoords)) {
 		AMainCell* CellActor = RuntimeCells[CellCoords];
-		if (IsValid(CellActor) && CellActor->CanBeActivatedBy(TargetPawn)) {
+		if (!IsValid(CellActor)) {
+			return;
+		}
+
+		if (CellActor->CanBeActivatedBy(TargetPawn)) {
 			CellActor->ExecuteCellLogic(TargetPawn);
+		}
+
+		TArray<ULeverComponent*> Levers;
+		CellActor->GetComponents<ULeverComponent>(Levers);
+		for (ULeverComponent* Lever : Levers) {
+			if (IsValid(Lever) && Lever->CanBeActivatedBy(TargetPawn)) {
+				Lever->ActivateLever(TargetPawn);
+			}
 		}
 	}
 }
@@ -979,6 +1008,7 @@ void AGridManager::RefreshCellShapes(AMainPath* IgnoredPath) {
 		AMainCell* CellActor = *Iterator;
 		if (IsValid(CellActor) && !CellActor->IsActorBeingDestroyed()) {
 			CellActor->ApplyConnectionMask(ComputeConnectionMask(CellActor->CellCoordinates));
+			CellActor->SetActorLocation(GridToWorldLocation(CellActor->CellCoordinates));
 		}
 	}
 }

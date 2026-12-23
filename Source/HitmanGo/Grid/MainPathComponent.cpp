@@ -1,10 +1,15 @@
 #include "MainPathComponent.h"
 #include "GridManager.h"
+#include "HitmanGo.h"
+#include "MainCellComponent.h"
+#include "EngineUtils.h"
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Containers/Ticker.h"
+
+const FName AMainPath::PathTileTag(TEXT("PathTile"));
 
 AMainPath::AMainPath() {
 	PrimaryActorTick.bCanEverTick = false;
@@ -42,12 +47,7 @@ void AMainPath::ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB) {
 }
 
 void AMainPath::RebuildSegments() {
-	for (UStaticMeshComponent* OldComponent : SegmentComponents) {
-		if (IsValid(OldComponent)) {
-			OldComponent->DestroyComponent();
-		}
-	}
-	SegmentComponents.Reset();
+	DestroyTiles();
 
 	if (IsValid(PathMesh) && PathMesh->IsVisible()) {
 		PathMesh->SetVisibility(false, false);
@@ -57,15 +57,19 @@ void AMainPath::RebuildSegments() {
 	const int32 DeltaY = GridCellPositionB.Y - GridCellPositionA.Y;
 
 	bInvalidSegment = ((DeltaX != 0) == (DeltaY != 0));
-	// Le chemin occupe les cases vides entre ses deux cellules A et B
-	const int32 CellDistance = FMath::Abs(DeltaX) + FMath::Abs(DeltaY);
-	PathLength = FMath::Max(1, CellDistance - 1);
+	PathLength = FMath::Abs(DeltaX) + FMath::Abs(DeltaY);
 
 	if (bInvalidSegment || !IsValid(GridManager) || GridManager->EspaceCells <= 0.0f || !IsValid(GetRootComponent())) {
 		return;
 	}
 
+	UStaticMesh* UsedTileMesh = GetTileMesh();
+	if (!UsedTileMesh) {
+		return;
+	}
+
 	const float Spacing = GridManager->EspaceCells;
+	const float TileLength = Spacing * 0.5f;
 	const int32 StepX = FMath::Sign(DeltaX);
 	const int32 StepY = FMath::Sign(DeltaY);
 
@@ -81,85 +85,64 @@ void AMainPath::RebuildSegments() {
 		Yaw = 180.0f;
 	}
 
-	// Repli : si aucune tuile n'est définie dans le Blueprint, on réutilise le mesh de la racine
-	UStaticMesh* RootMeshFallback = nullptr;
-	if (IsValid(PathMesh)) {
-		RootMeshFallback = PathMesh->GetStaticMesh();
-	}
+	const FVector MeshExtent = UsedTileMesh->GetBounds().BoxExtent;
+	const bool bMeshAlongX = MeshExtent.X > MeshExtent.Y;
+	const float MeshLength = (bMeshAlongX ? MeshExtent.X : MeshExtent.Y) * 2.0f;
+	const float LengthScale = (MeshLength > KINDA_SMALL_NUMBER) ? (TileLength / MeshLength) : 1.0f;
+	const FVector TileScale = bMeshAlongX ? FVector(LengthScale, 1.0f, 1.0f) : FVector(1.0f, LengthScale, 1.0f);
+	const FRotator TileRotation(0.0f, bMeshAlongX ? Yaw - 90.0f : Yaw, 0.0f);
 
-	if (bStretchSingleMesh) {
-		UStaticMesh* StretchedMesh = SingleMesh.Get();
-		if (!StretchedMesh) {
-			StretchedMesh = MiddleMesh.Get();
-		}
-		if (!StretchedMesh) {
-			StretchedMesh = RootMeshFallback;
-		}
+	const int32 TileCount = 2 * PathLength - 1;
+	const float HalfPathLength = PathLength * Spacing * 0.5f;
 
-		UStaticMeshComponent* StretchedTile = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-		StretchedTile->SetupAttachment(GetRootComponent());
-		StretchedTile->SetStaticMesh(StretchedMesh);
-		StretchedTile->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));
-		StretchedTile->SetRelativeScale3D(FVector(1.0f, static_cast<float>(PathLength), 1.0f));
-		StretchedTile->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		StretchedTile->SetCollisionResponseToAllChannels(ECR_Ignore);
-		StretchedTile->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		StretchedTile->RegisterComponent();
-
-		SegmentComponents.Add(StretchedTile);
-		return;
-	}
-
-	for (int32 Index = 0; Index < PathLength; ++Index) {
-		UStaticMesh* Preferred = nullptr;
-		if (PathLength == 1) {
-			Preferred = SingleMesh.Get();
-		}
-		else if (Index == 0) {
-			Preferred = StartMesh.Get();
-		}
-		else if (Index == PathLength - 1) {
-			Preferred = EndMesh.Get();
-		}
-		else {
-			Preferred = MiddleMesh.Get();
-		}
-
-		UStaticMesh* TileMesh = Preferred;
-		if (!TileMesh) {
-			TileMesh = MiddleMesh.Get();
-		}
-		if (!TileMesh) {
-			TileMesh = SingleMesh.Get();
-		}
-		if (!TileMesh) {
-			TileMesh = RootMeshFallback;
-		}
-
+	for (int32 Index = 0; Index < TileCount; ++Index) {
 		UStaticMeshComponent* Tile = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
 		Tile->SetupAttachment(GetRootComponent());
 
 		// Tout est réglé AVANT RegisterComponent : un composant statique enregistré ne peut plus changer au runtime
-		Tile->SetStaticMesh(TileMesh);
-		const float Offset = (Index - (PathLength - 1) * 0.5f) * Spacing;
-		Tile->SetRelativeLocation(FVector(StepX * Offset, StepY * Offset, 0.0f));
-		Tile->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));
-		Tile->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		Tile->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Tile->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		const float Offset = (Index + 1) * TileLength - HalfPathLength;
+		Tile->SetStaticMesh(UsedTileMesh);
+		Tile->ComponentTags.Add(PathTileTag);
+		Tile->SetRelativeLocation(FVector(StepX * Offset, StepY * Offset, TileZOffset));
+		Tile->SetRelativeRotation(TileRotation);
+		Tile->SetRelativeScale3D(TileScale);
+		Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Tile->RegisterComponent();
 
 		SegmentComponents.Add(Tile);
 	}
 }
 
+void AMainPath::DestroyTiles() {
+	TArray<UStaticMeshComponent*> MeshComponents;
+	GetComponents<UStaticMeshComponent>(MeshComponents);
+	for (UStaticMeshComponent* MeshComponent : MeshComponents) {
+		if (IsValid(MeshComponent) && MeshComponent->ComponentHasTag(PathTileTag)) {
+			MeshComponent->DestroyComponent();
+		}
+	}
+
+	for (UStaticMeshComponent* OldComponent : SegmentComponents) {
+		if (IsValid(OldComponent)) {
+			OldComponent->DestroyComponent();
+		}
+	}
+	SegmentComponents.Reset();
+}
+
+UStaticMesh* AMainPath::GetTileMesh() const {
+	if (TileMesh) {
+		return TileMesh.Get();
+	}
+	return IsValid(PathMesh) ? PathMesh->GetStaticMesh() : nullptr;
+}
+
 void AMainPath::OnConstruction(const FTransform& Transform) {
 	Super::OnConstruction(Transform);
 
 #if WITH_EDITOR
-	// Les tuiles sont transitoires : on les régénère au chargement du niveau dans l'éditeur
 	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld() && SegmentComponents.Num() == 0 && FindGridManagerInEditor()) {
+	if (World && !World->IsGameWorld() && FindGridManagerInEditor()) {
 		RebuildSegments();
 	}
 #endif
@@ -173,9 +156,9 @@ void AMainPath::PostActorCreated() {
 	}
 
 #if WITH_EDITOR
-	// Chemin posé à la main depuis le Content Browser : longueur 1 à l'endroit du drop.
 	// Les chemins créés par le GridManager (garde active) reçoivent leurs extrémités autrement.
 	if (FindGridManagerInEditor() && !GridManager->bIsUpdatingLevel) {
+		bPendingDropPlacement = true;
 		PlaceFromWorldLocation();
 		RequestDeferredSync();
 	}
@@ -208,69 +191,160 @@ bool AMainPath::FindGridManagerInEditor() {
 	return IsValid(GridManager) && GridManager->EspaceCells > 0.0f;
 }
 
-// Chemin posé à la main : taille de base (une case) centré sur la case de grille la plus proche.
-// Le yaw du chemin choisit l'axe : 0 = le long de Y, 90 = le long de X. Il s'étire ensuite jusqu'aux cellules.
 void AMainPath::PlaceFromWorldLocation() {
 	const float Spacing = GridManager->EspaceCells;
 	const FVector LocalLocation = GridManager->GetActorTransform().InverseTransformPosition(GetActorLocation());
-	const int32 SlotX = FMath::RoundToInt(LocalLocation.X / Spacing);
-	const int32 SlotY = FMath::RoundToInt(LocalLocation.Y / Spacing);
+	const float DropX = LocalLocation.X / Spacing;
+	const float DropY = LocalLocation.Y / Spacing;
+	const int32 RowX = FMath::RoundToInt(DropX);
+	const int32 ColumnY = FMath::RoundToInt(DropY);
 
-	const FRotator LocalRotation = GridManager->GetActorTransform().InverseTransformRotation(GetActorQuat()).Rotator();
-	const float NormalizedYaw = FMath::Abs(FRotator::NormalizeAxis(LocalRotation.Yaw));
-	const bool bAlongX = (NormalizedYaw > 45.0f && NormalizedYaw < 135.0f);
+	bool bFoundLowX = false, bFoundHighX = false, bFoundLowY = false, bFoundHighY = false;
+	int32 LowX = 0, HighX = 0, LowY = 0, HighY = 0;
+
+	for (TActorIterator<AMainCell> Iterator(GetWorld()); Iterator; ++Iterator) {
+		const AMainCell* CellActor = *Iterator;
+		if (!IsValid(CellActor) || CellActor->IsActorBeingDestroyed()) {
+			continue;
+		}
+
+		const FIntVector2 Cell = CellActor->CellCoordinates;
+		if (Cell.X == RowX) {
+			if (Cell.Y < DropY && (!bFoundLowY || Cell.Y > LowY)) {
+				LowY = Cell.Y;
+				bFoundLowY = true;
+			}
+			if (Cell.Y > DropY && (!bFoundHighY || Cell.Y < HighY)) {
+				HighY = Cell.Y;
+				bFoundHighY = true;
+			}
+		}
+		if (Cell.Y == ColumnY) {
+			if (Cell.X < DropX && (!bFoundLowX || Cell.X > LowX)) {
+				LowX = Cell.X;
+				bFoundLowX = true;
+			}
+			if (Cell.X > DropX && (!bFoundHighX || Cell.X < HighX)) {
+				HighX = Cell.X;
+				bFoundHighX = true;
+			}
+		}
+	}
+
+	const bool bCanLinkAlongX = bFoundLowX && bFoundHighX;
+	const bool bCanLinkAlongY = bFoundLowY && bFoundHighY;
+
+	bool bAlongX = FMath::Abs(DropY - ColumnY) < FMath::Abs(DropX - RowX);
+	if (bCanLinkAlongX != bCanLinkAlongY) {
+		bAlongX = bCanLinkAlongX;
+	}
 
 	if (bAlongX) {
-		ApplyEndpoints(FIntVector2(SlotX - 1, SlotY), FIntVector2(SlotX + 1, SlotY));
+		ApplyEndpoints(
+			FIntVector2(bCanLinkAlongX ? LowX : RowX - 1, ColumnY),
+			FIntVector2(bCanLinkAlongX ? HighX : RowX + 1, ColumnY)
+		);
 	}
 	else {
-		ApplyEndpoints(FIntVector2(SlotX, SlotY - 1), FIntVector2(SlotX, SlotY + 1));
+		ApplyEndpoints(
+			FIntVector2(RowX, bCanLinkAlongY ? LowY : ColumnY - 1),
+			FIntVector2(RowX, bCanLinkAlongY ? HighY : ColumnY + 1)
+		);
+	}
+
+	if (GetAttachParentActor() != GridManager) {
+		AttachToActor(GridManager, FAttachmentTransformRules::KeepWorldTransform);
 	}
 }
 
-// Le gizmo déplace tout le chemin d'un nombre entier de cases ; une rotation de 90° change son axe
-void AMainPath::PostEditMove(bool bFinished) {
-	Super::PostEditMove(bFinished);
+void AMainPath::RotateQuarterTurn() {
+	const float CenterX = (GridCellPositionA.X + GridCellPositionB.X) * 0.5f;
+	const float CenterY = (GridCellPositionA.Y + GridCellPositionB.Y) * 0.5f;
+	const float HalfDistance = PathLength * 0.5f;
 
-	if (!bFinished || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
+	if (GridCellPositionA.X == GridCellPositionB.X) {
+		ApplyEndpoints(
+			FIntVector2(FMath::RoundToInt(CenterX - HalfDistance), FMath::RoundToInt(CenterY)),
+			FIntVector2(FMath::RoundToInt(CenterX + HalfDistance), FMath::RoundToInt(CenterY))
+		);
+	}
+	else {
+		ApplyEndpoints(
+			FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY - HalfDistance)),
+			FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY + HalfDistance))
+		);
+	}
+}
+
+void AMainPath::RemoveOverlappingPaths() {
+	UWorld* World = GetWorld();
+	if (!World || !IsValid(GridManager)) {
 		return;
 	}
 
-	const float Spacing = GridManager->EspaceCells;
-	const FVector LocalLocation = GridManager->GetActorTransform().InverseTransformPosition(GetActorLocation());
-	const int32 ShiftX = FMath::RoundToInt(LocalLocation.X / Spacing - PathCoordinates.X);
-	const int32 ShiftY = FMath::RoundToInt(LocalLocation.Y / Spacing - PathCoordinates.Y);
+	FPathSegment NewSegment;
+	NewSegment.GridCellPositionA = GridCellPositionA;
+	NewSegment.GridCellPositionB = GridCellPositionB;
+	if (!NewSegment.IsValidSegment()) {
+		return;
+	}
 
-	FIntVector2 NewCellA(GridCellPositionA.X + ShiftX, GridCellPositionA.Y + ShiftY);
-	FIntVector2 NewCellB(GridCellPositionB.X + ShiftX, GridCellPositionB.Y + ShiftY);
-
-	const FRotator LocalRotation = GridManager->GetActorTransform().InverseTransformRotation(GetActorQuat()).Rotator();
-	const float NormalizedYaw = FMath::Abs(FRotator::NormalizeAxis(LocalRotation.Yaw));
-	const bool bRotatedQuarterTurn = (NormalizedYaw > 45.0f && NormalizedYaw < 135.0f);
-
-	if (bRotatedQuarterTurn) {
-		const float CenterX = (NewCellA.X + NewCellB.X) * 0.5f;
-		const float CenterY = (NewCellA.Y + NewCellB.Y) * 0.5f;
-		const float HalfDistance = (FMath::Abs(NewCellB.X - NewCellA.X) + FMath::Abs(NewCellB.Y - NewCellA.Y)) * 0.5f;
-
-		if (NewCellA.X == NewCellB.X) {
-			NewCellA = FIntVector2(FMath::RoundToInt(CenterX - HalfDistance), FMath::RoundToInt(CenterY));
-			NewCellB = FIntVector2(FMath::RoundToInt(CenterX + HalfDistance), FMath::RoundToInt(CenterY));
+	TArray<AMainPath*> PathsToRemove;
+	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
+		AMainPath* OtherPath = *Iterator;
+		if (!IsValid(OtherPath) || OtherPath == this || OtherPath->IsActorBeingDestroyed() || OtherPath->IsEditorPreview()) {
+			continue;
 		}
-		else {
-			NewCellA = FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY - HalfDistance));
-			NewCellB = FIntVector2(FMath::RoundToInt(CenterX), FMath::RoundToInt(CenterY + HalfDistance));
+
+		FPathSegment OtherSegment;
+		OtherSegment.GridCellPositionA = OtherPath->GridCellPositionA;
+		OtherSegment.GridCellPositionB = OtherPath->GridCellPositionB;
+		if (OtherSegment.IsValidSegment() && NewSegment.OverlapsWith(OtherSegment)) {
+			PathsToRemove.Add(OtherPath);
 		}
 	}
 
-	ApplyEndpoints(NewCellA, NewCellB);
+	TGuardValue<bool> SyncGuard(GridManager->bIsUpdatingLevel, true);
+	for (AMainPath* OldPath : PathsToRemove) {
+		UE_LOG(LogHitmanGo, Warning, TEXT("Chemin %s remplacé par %s"), *GetNameSafe(OldPath), *GetNameSafe(this));
+		OldPath->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		World->DestroyActor(OldPath);
+	}
+}
+
+void AMainPath::PostEditMove(bool bFinished) {
+	Super::PostEditMove(bFinished);
+
+	if (!bFinished || IsEditorPreview() || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
+		return;
+	}
+
+	bPendingDropPlacement = false;
+
+	const FTransform& GridTransform = GridManager->GetActorTransform();
+	const float Spacing = GridManager->EspaceCells;
+	const FVector LocalLocation = GridTransform.InverseTransformPosition(GetActorLocation());
+	const bool bMoved = !FMath::IsNearlyEqual(LocalLocation.X / Spacing, PathCoordinates.X, 0.05f)
+		|| !FMath::IsNearlyEqual(LocalLocation.Y / Spacing, PathCoordinates.Y, 0.05f);
+
+	const float LocalYaw = FMath::Abs(FRotator::NormalizeAxis(GridTransform.InverseTransformRotation(GetActorQuat()).Rotator().Yaw));
+	const bool bRotatedQuarterTurn = (LocalYaw > 45.0f && LocalYaw < 135.0f);
+
+	if (!bMoved && bRotatedQuarterTurn) {
+		RotateQuarterTurn();
+	}
+	else {
+		PlaceFromWorldLocation();
+		RemoveOverlappingPaths();
+	}
+
 	RequestDeferredSync();
 }
 
 void AMainPath::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (!FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
+	if (IsEditorPreview() || !FindGridManagerInEditor() || GridManager->bIsUpdatingLevel) {
 		return;
 	}
 
@@ -280,7 +354,7 @@ void AMainPath::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 
 void AMainPath::Destroyed() {
 	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld()) {
+	if (World && !World->IsGameWorld() && !IsEditorPreview()) {
 		AGridManager* Manager = GridManager;
 		if (!IsValid(Manager)) {
 			Manager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(World, AGridManager::StaticClass()));

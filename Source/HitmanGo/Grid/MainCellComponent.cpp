@@ -153,6 +153,10 @@ void AMainCell::SnapToNearestCellInEditor(bool bRefreshLayout) {
 
 	SetActorLocation(GridManager->GridToWorldLocation(CellCoordinates));
 
+	if (GetAttachParentActor() != GridManager) {
+		AttachToActor(GridManager, FAttachmentTransformRules::KeepWorldTransform);
+	}
+
 	if (bRefreshLayout) {
 		GridManager->RefreshLevelLayout();
 	}

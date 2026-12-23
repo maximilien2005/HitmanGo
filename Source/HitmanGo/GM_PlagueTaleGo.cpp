@@ -66,10 +66,61 @@ void AGM_PlagueTaleGo::OnExitReached(AActor* Actor) {
 
 	AMasterPawn* AllyPawn = Cast<AMasterPawn>(Actor);
 	if (IsValid(AllyPawn) && AllyPawn == GridManager->ActivePlayerPawn) {
-		UE_LOG(LogTemp, Warning, TEXT("Exit reached ! You win ! Reloading level."));
-		// Pour l'instant la victoire fait comme la défaite : on recharge le niveau
-		GameOver();
+		bExitReached = true;
 	}
+}
+
+void AGM_PlagueTaleGo::HandleVictory() {
+	UE_LOG(LogTemp, Warning, TEXT("Exit reached ! You win !"));
+	OnLevelCompleted();
+
+	const int32 CurrentIndex = FindCurrentLevelIndex();
+	if (CurrentIndex == INDEX_NONE) {
+		RestartCurrentLevel();
+		return;
+	}
+
+	OpenSequenceLevel((CurrentIndex + 1) % LevelSequence.Num());
+}
+
+void AGM_PlagueTaleGo::RestartCurrentLevel() {
+	StopGame();
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+}
+
+void AGM_PlagueTaleGo::RestartFromFirstLevel() {
+	if (LevelSequence.Num() == 0) {
+		RestartCurrentLevel();
+		return;
+	}
+	OpenSequenceLevel(0);
+}
+
+void AGM_PlagueTaleGo::StopGame() {
+	ClearMovingPawnsTracking();
+	if (IsValid(PlagueGoGameState)) {
+		PlagueGoGameState->SetNewGamePhase(EGamePhase::GameOver);
+	}
+}
+
+int32 AGM_PlagueTaleGo::FindCurrentLevelIndex() const {
+	const FString CurrentLevelName = UGameplayStatics::GetCurrentLevelName(this, true);
+	for (int32 Index = 0; Index < LevelSequence.Num(); ++Index) {
+		if (!LevelSequence[Index].IsNull() && LevelSequence[Index].GetAssetName() == CurrentLevelName) {
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+void AGM_PlagueTaleGo::OpenSequenceLevel(int32 LevelIndex) {
+	if (!LevelSequence.IsValidIndex(LevelIndex) || LevelSequence[LevelIndex].IsNull()) {
+		RestartCurrentLevel();
+		return;
+	}
+
+	StopGame();
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, LevelSequence[LevelIndex]);
 }
 
 void AGM_PlagueTaleGo::BeginPlay() {
@@ -94,11 +145,7 @@ void AGM_PlagueTaleGo::InitGameState() {
 }
 
 void AGM_PlagueTaleGo::GameOver() {
-	ClearMovingPawnsTracking();
-	if (IsValid(PlagueGoGameState)) {
-		PlagueGoGameState->SetNewGamePhase(EGamePhase::GameOver);
-	}
-	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+	RestartCurrentLevel();
 }
 
 void AGM_PlagueTaleGo::RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack) {
@@ -147,6 +194,11 @@ void AGM_PlagueTaleGo::ResolvePhaseAfterAllMovesFinished() {
 	}
 
 	ClearMovingPawnsTracking();
+
+	if (bExitReached) {
+		HandleVictory();
+		return;
+	}
 
 	if (PlagueGoGameState->CurrentGamePhase == EGamePhase::PlayerTurn) {
 		OnPlayerMoveFinished();

@@ -9,6 +9,7 @@
 class UInputMappingContext;
 class UInputAction;
 class AGridManager;
+class UUserWidget;
 
 UCLASS()
 class HITMANGO_API APC_PlagueTaleGo : public APlayerController
@@ -22,6 +23,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Input|Actions")
 	UInputAction* ClickAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UUserWidget> LevelControlsWidgetClass;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -29,8 +33,13 @@ protected:
 private:
 	void OnClickStarted();
 
+	void CreateLevelControls();
+
 	UPROPERTY(Transient)
 	AGridManager* GridManager;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> LevelControlsWidget;
 
 	bool bIsPawnSelected = false;
 };

@@ -9,6 +9,7 @@
 #include "Pawns/MasterPawn.h"
 #include "Pawns/PlayerPawn.h"
 #include "GM_PlagueTaleGo.h"
+#include "Blueprint/UserWidget.h"
 
 void APC_PlagueTaleGo::BeginPlay() {
 	Super::BeginPlay();
@@ -19,10 +20,30 @@ void APC_PlagueTaleGo::BeginPlay() {
 		}
 	}
 
+	CreateLevelControls();
+
 	GridManager = Cast<AGridManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AGridManager::StaticClass()));
 	if (!ensure(IsValid(GridManager))) {
 		return;
 	}
+}
+
+void APC_PlagueTaleGo::CreateLevelControls() {
+	if (!IsLocalController() || !LevelControlsWidgetClass) {
+		return;
+	}
+
+	LevelControlsWidget = CreateWidget<UUserWidget>(this, LevelControlsWidgetClass);
+	if (!IsValid(LevelControlsWidget)) {
+		return;
+	}
+	LevelControlsWidget->AddToViewport();
+
+	FInputModeGameAndUI InputMode;
+	InputMode.SetHideCursorDuringCapture(false);
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
 }
 
 void APC_PlagueTaleGo::SetupInputComponent() {
