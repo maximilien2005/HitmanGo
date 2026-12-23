@@ -9,6 +9,7 @@ class AMainCell;
 class AMasterPawn;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UGridPathBehaviour;
 
 /**
  * Chemin droit entre deux cases alignées A et B, de longueur quelconque (>= 1).
@@ -53,6 +54,15 @@ public:
 	TArray<TObjectPtr<UStaticMeshComponent>> SegmentComponents;
 
 	static const FName PathTileTag;
+
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Behaviours")
+	TArray<TObjectPtr<UGridPathBehaviour>> Behaviours;
+
+	// Transmet un signal (levier) aux comportements. True si l'un d'eux a réagi
+	bool ReceiveSignal(AMasterPawn* Sender);
+
+	// Utilisé quand l'éditeur coupe un chemin en plusieurs morceaux
+	void CopyBehavioursFrom(const AMainPath& Source);
 
 	// Fixe A et B, replace l'acteur au milieu et régénère les tuiles (éditeur uniquement pour le déplacement)
 	void ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB);

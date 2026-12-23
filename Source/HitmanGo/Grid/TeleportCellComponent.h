@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "MainCellComponent.h"
-#include "Pawns/MasterPawn.h"
 #include "TeleportCellComponent.generated.h"
 
 UCLASS()
@@ -16,17 +15,6 @@ public:
 	UStaticMeshComponent* EntrySymbolMesh;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teleport Cell")
 	UStaticMeshComponent* ArrivalSymbolMesh;
-
-	// Pions précis du niveau que la case peut téléporter
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Teleport Cell")
-	TArray<TObjectPtr<AMasterPawn>> AcceptedPawns;
-
-	// Équipes que la case peut téléporter
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teleport Cell")
-	TArray<EPawnTeam> AcceptedTeams;
-
-	virtual bool CanBeActivatedBy_Implementation(AMasterPawn* Pawn) override;
-	virtual void ExecuteCellLogic_Implementation(AMasterPawn* Pawn) override;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -50,6 +38,4 @@ private:
 	void UpdateSymbols();
 	void ApplySymbolColor(UStaticMeshComponent* SymbolMesh, const FLinearColor& Color) const;
 
-	// Pions de la case qui sont acceptés (par pion ou par équipe)
-	TArray<AMasterPawn*> GetTeleportablePawns(FIntVector2 Cell) const;
 };

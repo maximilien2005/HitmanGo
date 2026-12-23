@@ -1,11 +1,14 @@
 #include "DoorPath.h"
-#include "LeverComponent.h"
+#include "Grid/DoorBehaviour.h"
+#include "Grid/LeverBehaviour.h"
 #include "Grid/MainCellComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
 
 ADoorPath::ADoorPath() {
+	Behaviours.Add(CreateDefaultSubobject<UDoorBehaviour>(TEXT("DoorBehaviour")));
+
 	DoorRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DoorRoot"));
 	DoorRoot->SetupAttachment(GetRootComponent());
 
@@ -40,16 +43,25 @@ void ADoorPath::RebuildSegments() {
 	UpdateDoorOrientation();
 }
 
-bool ADoorPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const {
-	return bIsOpen;
+UDoorBehaviour* ADoorPath::FindDoorBehaviour() const {
+	for (UGridPathBehaviour* Behaviour : Behaviours) {
+		if (UDoorBehaviour* DoorBehaviour = Cast<UDoorBehaviour>(Behaviour)) {
+			return DoorBehaviour;
+		}
+	}
+	return nullptr;
 }
 
 void ADoorPath::SetDoorOpen() {
-	if (bIsOpen) {
-		return;
+	ReceiveSignal(nullptr);
+}
+
+bool ADoorPath::IsDoorOpen() const {
+	const UDoorBehaviour* DoorBehaviour = FindDoorBehaviour();
+	if (!IsValid(DoorBehaviour)) {
+		return true;
 	}
-	bIsOpen = true;
-	OnDoorStateChanged(true);
+	return DoorBehaviour->bIsOpen;
 }
 
 void ADoorPath::OnGridLayoutChanged(const AMainCell* IgnoredCell) {
@@ -65,7 +77,7 @@ bool ADoorPath::FindLeverCell(FIntVector2& OutLeverCell, const AMainCell* Ignore
 	// Fonctionne dans l'éditeur comme en jeu, sans dépendre de l'enregistrement dans la grille
 	for (TActorIterator<AMainCell> It(World); It; ++It) {
 		const AMainCell* Cell = *It;
-		if (!IsValid(Cell) || Cell == IgnoredCell || Cell->IsActorBeingDestroyed() || !Cell->FindComponentByClass<ULeverComponent>()) {
+		if (!IsValid(Cell) || Cell == IgnoredCell || Cell->IsActorBeingDestroyed() || !Cell->HasBehaviour(ULeverBehaviour::StaticClass())) {
 			continue;
 		}
 		if (Cell->CellCoordinates == GridCellPositionA || Cell->CellCoordinates == GridCellPositionB) {
@@ -95,10 +107,15 @@ void ADoorPath::UpdateDoorOrientation(const AMainCell* IgnoredCell) {
 	// Même convention que les tuiles d'AMainPath : +Y local vers Est = 0, Sud = 90, Ouest = 180, Nord = 270
 	float Yaw = 0.0f;
 	if (FMath::Abs(DeltaY) >= FMath::Abs(DeltaX)) {
-		Yaw = (DeltaY >= 0.0f) ? 0.0f : 180.0f;
+		if (DeltaY < 0.0f) {
+			Yaw = 180.0f;
+		}
+	}
+	else if (DeltaX >= 0.0f) {
+		Yaw = 270.0f;
 	}
 	else {
-		Yaw = (DeltaX >= 0.0f) ? 270.0f : 90.0f;
+		Yaw = 90.0f;
 	}
 
 	DoorRoot->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));

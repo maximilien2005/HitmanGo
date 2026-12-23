@@ -7,7 +7,6 @@
 #include "Pawns/HugoPawn.h"
 #include "GM_PlagueTaleGo.h"
 #include "HitmanGo.h"
-#include "LeverComponent.h"
 #include "Engine/Engine.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -439,7 +438,10 @@ bool AGridManager::ResolvePathsToCells(AMainPath* IgnoredPath, AMainCell* Ignore
 				bPathReused = true;
 			}
 			else {
-				SpawnEditorPathActor(Piece);
+				AMainPath* NewPiece = SpawnEditorPathActor(Piece);
+				if (IsValid(NewPiece)) {
+					NewPiece->CopyBehavioursFrom(*ChangedPath);
+				}
 			}
 		}
 
@@ -927,14 +929,6 @@ void AGridManager::TriggerCell(FIntVector2 CellCoords, AMasterPawn* TargetPawn) 
 
 		if (CellActor->CanBeActivatedBy(TargetPawn)) {
 			CellActor->ExecuteCellLogic(TargetPawn);
-		}
-
-		TArray<ULeverComponent*> Levers;
-		CellActor->GetComponents<ULeverComponent>(Levers);
-		for (ULeverComponent* Lever : Levers) {
-			if (IsValid(Lever) && Lever->CanBeActivatedBy(TargetPawn)) {
-				Lever->ActivateLever(TargetPawn);
-			}
 		}
 	}
 }

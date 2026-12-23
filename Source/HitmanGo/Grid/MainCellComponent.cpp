@@ -1,5 +1,6 @@
 #include "MainCellComponent.h"
 #include "GridManager.h"
+#include "Grid/GridCellBehaviour.h"
 #include "Pawns/MasterPawn.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -72,7 +73,30 @@ bool AMainCell::CanBeActivatedBy_Implementation(AMasterPawn* Pawn) {
 	return IsValid(Pawn);
 }
 
-void AMainCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {}
+void AMainCell::ExecuteCellLogic_Implementation(AMasterPawn* Pawn) {
+	if (!IsValid(Pawn)) {
+		return;
+	}
+
+	for (UGridCellBehaviour* Behaviour : Behaviours) {
+		// Un pion déjà parti (téléporté) ne déclenche pas les comportements suivants
+		if (!IsValid(Behaviour) || Pawn->CurrentGridPosition != CellCoordinates) {
+			continue;
+		}
+		if (Behaviour->CanActivate(this, Pawn)) {
+			Behaviour->Execute(this, Pawn);
+		}
+	}
+}
+
+bool AMainCell::HasBehaviour(TSubclassOf<UGridCellBehaviour> BehaviourClass) const {
+	for (const UGridCellBehaviour* Behaviour : Behaviours) {
+		if (IsValid(Behaviour) && Behaviour->IsA(BehaviourClass)) {
+			return true;
+		}
+	}
+	return false;
+}
 
 void AMainCell::PostActorCreated() {
 	Super::PostActorCreated();

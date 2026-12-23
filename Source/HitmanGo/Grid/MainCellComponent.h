@@ -7,6 +7,7 @@
 class AGridManager;
 class AMasterPawn;
 class UStaticMesh;
+class UGridCellBehaviour;
 
 // Forme d'une case selon le nombre et la disposition des chemins qui y arrivent
 UENUM(BlueprintType)
@@ -51,6 +52,12 @@ public:
 	// Masque des chemins connectés : Nord = 1, Est = 2, Sud = 4, Ouest = 8
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Grid")
 	uint8 ConnectionMask = 0;
+
+	// Exécutés dans l'ordre quand un pion arrive
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Behaviours")
+	TArray<TObjectPtr<UGridCellBehaviour>> Behaviours;
+
+	bool HasBehaviour(TSubclassOf<UGridCellBehaviour> BehaviourClass) const;
 
 	void ApplyConnectionMask(uint8 NewMask);
 

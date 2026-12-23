@@ -1,5 +1,6 @@
 #include "MainPathComponent.h"
 #include "GridManager.h"
+#include "Grid/GridPathBehaviour.h"
 #include "HitmanGo.h"
 #include "MainCellComponent.h"
 #include "EngineUtils.h"
@@ -23,10 +24,42 @@ AMainPath::AMainPath() {
 }
 
 bool AMainPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const {
+	// Il faut que tous les comportements acceptent
+	for (const UGridPathBehaviour* Behaviour : Behaviours) {
+		if (IsValid(Behaviour) && !Behaviour->IsPraticable(this, MovingActor, FromCell)) {
+			return false;
+		}
+	}
 	return true;
 }
 
-void AMainPath::ExecutePathLogic_Implementation(AMasterPawn* Pawn, FVector2D TraversedPathCoords) {}
+void AMainPath::ExecutePathLogic_Implementation(AMasterPawn* Pawn, FVector2D TraversedPathCoords) {
+	for (UGridPathBehaviour* Behaviour : Behaviours) {
+		if (IsValid(Behaviour)) {
+			Behaviour->OnTraversed(this, Pawn);
+		}
+	}
+}
+
+bool AMainPath::ReceiveSignal(AMasterPawn* Sender) {
+	bool bReacted = false;
+	for (UGridPathBehaviour* Behaviour : Behaviours) {
+		if (IsValid(Behaviour) && Behaviour->OnSignal(this, Sender)) {
+			bReacted = true;
+		}
+	}
+	return bReacted;
+}
+
+void AMainPath::CopyBehavioursFrom(const AMainPath& Source) {
+	Modify();
+	Behaviours.Reset();
+	for (const UGridPathBehaviour* Behaviour : Source.Behaviours) {
+		if (IsValid(Behaviour)) {
+			Behaviours.Add(DuplicateObject<UGridPathBehaviour>(Behaviour, this));
+		}
+	}
+}
 
 void AMainPath::ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB) {
 	GridCellPositionA = NewCellA;

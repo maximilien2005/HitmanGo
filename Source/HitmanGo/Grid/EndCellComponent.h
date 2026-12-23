@@ -9,6 +9,5 @@ class HITMANGO_API AEndCell : public AMainCell {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBeActivatedBy_Implementation(AMasterPawn* Pawn) override;
-	virtual void ExecuteCellLogic_Implementation(AMasterPawn* Pawn) override;
+	AEndCell();
 };
