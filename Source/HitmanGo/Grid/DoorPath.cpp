@@ -118,5 +118,5 @@ void ADoorPath::UpdateDoorOrientation(const AMainCell* IgnoredCell) {
 		Yaw = 90.0f;
 	}
 
-	DoorRoot->SetRelativeRotation(FRotator(0.0f, Yaw, 0.0f));
+	DoorRoot->SetRelativeRotation(FRotator(0.0f, Yaw - GetPathYaw(), 0.0f));
 }

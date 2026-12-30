@@ -5,22 +5,41 @@
 #include "MainCellComponent.h"
 #include "EngineUtils.h"
 #include "Pawns/MasterPawn.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Containers/Ticker.h"
-
-const FName AMainPath::PathTileTag(TEXT("PathTile"));
 
 AMainPath::AMainPath() {
 	PrimaryActorTick.bCanEverTick = false;
 
-	PathMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PathMesh"));
-	SetRootComponent(PathMesh);
-	PathMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	PathMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-	PathMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-	PathMesh->SetVisibility(false, false);
+	PathRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PathRoot"));
+	SetRootComponent(PathRoot);
+
+	MiddleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MiddleMesh"));
+	LeftMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftMesh"));
+	RightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightMesh"));
+	SetupPathMesh(MiddleMesh);
+	SetupPathMesh(LeftMesh);
+	SetupPathMesh(RightMesh);
+}
+
+void AMainPath::SetupPathMesh(UStaticMeshComponent* Mesh) {
+	Mesh->SetupAttachment(PathRoot);
+	// Déplacés et étirés quand la distance change
+	Mesh->SetMobility(EComponentMobility::Movable);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+}
+
+float AMainPath::GetPathYaw() const {
+	const int32 DeltaX = GridCellPositionB.X - GridCellPositionA.X;
+	const int32 DeltaY = GridCellPositionB.Y - GridCellPositionA.Y;
+	if (DeltaX == 0 && DeltaY == 0) {
+		return 0.0f;
+	}
+	return FVector(DeltaX, DeltaY, 0.0f).Rotation().Yaw;
 }
 
 bool AMainPath::IsPraticable_Implementation(AActor* MovingActor, FIntVector2 FromCell) const {
@@ -66,13 +85,13 @@ void AMainPath::ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB) {
 	GridCellPositionB = NewCellB;
 	PathCoordinates = FVector2D((NewCellA.X + NewCellB.X) * 0.5f, (NewCellA.Y + NewCellB.Y) * 0.5f);
 
-	// L'acteur est placé au milieu du chemin, avec la rotation de la grille : les tuiles portent l'orientation
+	// L'acteur est placé au milieu du chemin et orienté de A vers B
 	if (IsValid(GridManager) && GridManager->EspaceCells > 0.0f) {
 		const float Spacing = GridManager->EspaceCells;
 		const FTransform& GridTransform = GridManager->GetActorTransform();
 		SetActorLocationAndRotation(
 			GridTransform.TransformPosition(FVector(PathCoordinates.X * Spacing, PathCoordinates.Y * Spacing, 0.0f)),
-			GridTransform.GetRotation()
+			GridTransform.GetRotation() * FRotator(0.0f, GetPathYaw(), 0.0f).Quaternion()
 		);
 	}
 
@@ -80,94 +99,36 @@ void AMainPath::ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB) {
 }
 
 void AMainPath::RebuildSegments() {
-	DestroyTiles();
-
-	if (IsValid(PathMesh) && PathMesh->IsVisible()) {
-		PathMesh->SetVisibility(false, false);
-	}
-
 	const int32 DeltaX = GridCellPositionB.X - GridCellPositionA.X;
 	const int32 DeltaY = GridCellPositionB.Y - GridCellPositionA.Y;
 
 	bInvalidSegment = ((DeltaX != 0) == (DeltaY != 0));
 	PathLength = FMath::Abs(DeltaX) + FMath::Abs(DeltaY);
 
-	if (bInvalidSegment || !IsValid(GridManager) || GridManager->EspaceCells <= 0.0f || !IsValid(GetRootComponent())) {
+	if (bInvalidSegment || !IsValid(GridManager) || GridManager->EspaceCells <= 0.0f) {
+		return;
+	}
+	if (!IsValid(MiddleMesh) || !IsValid(LeftMesh) || !IsValid(RightMesh)) {
 		return;
 	}
 
-	UStaticMesh* UsedTileMesh = GetTileMesh();
-	if (!UsedTileMesh) {
-		return;
-	}
+	// Exemple : 200 entre les cases donne un scale de 1 et des extrémités à -100 / +100
+	const float Distance = PathLength * GridManager->EspaceCells;
+	const float MiddleLength = FMath::Max(Distance - 2.0f * EndOffset, 0.0f);
+	const float EndPosition = MiddleLength * 0.5f + EndOffset;
 
-	const float Spacing = GridManager->EspaceCells;
-	const float TileLength = Spacing * 0.5f;
-	const int32 StepX = FMath::Sign(DeltaX);
-	const int32 StepY = FMath::Sign(DeltaY);
+	// Seul l'axe X change : Y et Z restent ceux réglés dans le Blueprint
+	FVector MiddleScale = MiddleMesh->GetRelativeScale3D();
+	MiddleScale.X = MiddleLength / MiddleBaseLength;
+	MiddleMesh->SetRelativeScale3D(MiddleScale);
 
-	// Tuiles modélisées le long de Y local : Est = 0, Sud = 90, Ouest = 180, Nord = 270
-	float Yaw = 270.0f;
-	if (StepY > 0) {
-		Yaw = 0.0f;
-	}
-	else if (StepX < 0) {
-		Yaw = 90.0f;
-	}
-	else if (StepY < 0) {
-		Yaw = 180.0f;
-	}
+	FVector LeftLocation = LeftMesh->GetRelativeLocation();
+	LeftLocation.X = -EndPosition;
+	LeftMesh->SetRelativeLocation(LeftLocation);
 
-	const FVector MeshExtent = UsedTileMesh->GetBounds().BoxExtent;
-	const bool bMeshAlongX = MeshExtent.X > MeshExtent.Y;
-	const float MeshLength = (bMeshAlongX ? MeshExtent.X : MeshExtent.Y) * 2.0f;
-	const float LengthScale = (MeshLength > KINDA_SMALL_NUMBER) ? (TileLength / MeshLength) : 1.0f;
-	const FVector TileScale = bMeshAlongX ? FVector(LengthScale, 1.0f, 1.0f) : FVector(1.0f, LengthScale, 1.0f);
-	const FRotator TileRotation(0.0f, bMeshAlongX ? Yaw - 90.0f : Yaw, 0.0f);
-
-	const int32 TileCount = 2 * PathLength - 1;
-	const float HalfPathLength = PathLength * Spacing * 0.5f;
-
-	for (int32 Index = 0; Index < TileCount; ++Index) {
-		UStaticMeshComponent* Tile = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-		Tile->SetupAttachment(GetRootComponent());
-
-		// Tout est réglé AVANT RegisterComponent : un composant statique enregistré ne peut plus changer au runtime
-		const float Offset = (Index + 1) * TileLength - HalfPathLength;
-		Tile->SetStaticMesh(UsedTileMesh);
-		Tile->ComponentTags.Add(PathTileTag);
-		Tile->SetRelativeLocation(FVector(StepX * Offset, StepY * Offset, TileZOffset));
-		Tile->SetRelativeRotation(TileRotation);
-		Tile->SetRelativeScale3D(TileScale);
-		Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Tile->RegisterComponent();
-
-		SegmentComponents.Add(Tile);
-	}
-}
-
-void AMainPath::DestroyTiles() {
-	TArray<UStaticMeshComponent*> MeshComponents;
-	GetComponents<UStaticMeshComponent>(MeshComponents);
-	for (UStaticMeshComponent* MeshComponent : MeshComponents) {
-		if (IsValid(MeshComponent) && MeshComponent->ComponentHasTag(PathTileTag)) {
-			MeshComponent->DestroyComponent();
-		}
-	}
-
-	for (UStaticMeshComponent* OldComponent : SegmentComponents) {
-		if (IsValid(OldComponent)) {
-			OldComponent->DestroyComponent();
-		}
-	}
-	SegmentComponents.Reset();
-}
-
-UStaticMesh* AMainPath::GetTileMesh() const {
-	if (TileMesh) {
-		return TileMesh.Get();
-	}
-	return IsValid(PathMesh) ? PathMesh->GetStaticMesh() : nullptr;
+	FVector RightLocation = RightMesh->GetRelativeLocation();
+	RightLocation.X = EndPosition;
+	RightMesh->SetRelativeLocation(RightLocation);
 }
 
 void AMainPath::OnConstruction(const FTransform& Transform) {
@@ -360,7 +321,9 @@ void AMainPath::PostEditMove(bool bFinished) {
 	const bool bMoved = !FMath::IsNearlyEqual(LocalLocation.X / Spacing, PathCoordinates.X, 0.05f)
 		|| !FMath::IsNearlyEqual(LocalLocation.Y / Spacing, PathCoordinates.Y, 0.05f);
 
-	const float LocalYaw = FMath::Abs(FRotator::NormalizeAxis(GridTransform.InverseTransformRotation(GetActorQuat()).Rotator().Yaw));
+	// Écart avec l'orientation attendue : un quart de tour demandé par l'utilisateur
+	const float CurrentYaw = GridTransform.InverseTransformRotation(GetActorQuat()).Rotator().Yaw;
+	const float LocalYaw = FMath::Abs(FRotator::NormalizeAxis(CurrentYaw - GetPathYaw()));
 	const bool bRotatedQuarterTurn = (LocalYaw > 45.0f && LocalYaw < 135.0f);
 
 	if (!bMoved && bRotatedQuarterTurn) {

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Grid/GridCellBehaviour.h"
 #include "Grid/GridPawnFilter.h"
+#include "CameraFocusSubsystem.h"
 #include "TeleportBehaviour.generated.h"
 
 class AGridManager;
@@ -18,6 +19,12 @@ public:
 	// Pions qui peuvent être téléportés
 	UPROPERTY(EditAnywhere, Category = "Teleport")
 	FGridPawnFilter Teleportable;
+
+	UPROPERTY(EditAnywhere, Category = "Teleport")
+	bool bFocusCamera = true;
+
+	UPROPERTY(EditAnywhere, Category = "Teleport", meta = (EditCondition = "bFocusCamera"))
+	FGridCameraFocusSettings CameraFocus;
 
 	virtual bool CanActivate(const AMainCell* Cell, AMasterPawn* Pawn) const override;
 	virtual void Execute(AMainCell* Cell, AMasterPawn* Pawn) override;

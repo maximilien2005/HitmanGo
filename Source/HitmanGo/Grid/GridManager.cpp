@@ -464,7 +464,7 @@ void AGridManager::EnsurePathVisuals() {
 
 	for (TActorIterator<AMainPath> Iterator(World); Iterator; ++Iterator) {
 		AMainPath* PathActor = *Iterator;
-		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed() && PathActor->SegmentComponents.Num() == 0) {
+		if (IsValid(PathActor) && !PathActor->IsActorBeingDestroyed()) {
 			PathActor->GridManager = this;
 			PathActor->RebuildSegments();
 		}

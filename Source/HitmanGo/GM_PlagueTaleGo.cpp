@@ -7,6 +7,13 @@
 #include "Grid/GridManager.h"
 #include "GS_PlagueTaleGo.h"
 #include "GameFramework/PlayerController.h"
+#include "ActionSubsystem.h"
+
+AGM_PlagueTaleGo::AGM_PlagueTaleGo() {
+	DeathFocus.DistanceRatio = 0.5f;
+	DeathFocus.HoldTime = 1.5f;
+	DeathFocus.TimeDilation = 0.3f;
+}
 
 void AGM_PlagueTaleGo::PossessPlayerPawn(AMasterPawn* PlayerPawn) {
 	if (!ensure(IsValid(PlayerPawn))) {
@@ -30,18 +37,7 @@ void AGM_PlagueTaleGo::StartPlayerMovement(AMasterPawn* MovingPawn) {
 		return;
 	}
 
-	TArray<AMasterPawn*> PawnsToTrack;
-	PawnsToTrack.Add(MovingPawn);
-
-	if (IsValid(GridManager)) {
-		for (AMasterPawn* PawnOnNewCell : GridManager->GetPawnsOnCell(MovingPawn->CurrentGridPosition)) {
-			if (IsValid(PawnOnNewCell)) {
-				PawnsToTrack.AddUnique(PawnOnNewCell);
-			}
-		}
-	}
-
-	RegisterMovingPawns(PawnsToTrack);
+	WaitForActions();
 }
 
 void AGM_PlagueTaleGo::OnPlayerMoveFinished() {
@@ -97,7 +93,7 @@ void AGM_PlagueTaleGo::RestartFromFirstLevel() {
 }
 
 void AGM_PlagueTaleGo::StopGame() {
-	ClearMovingPawnsTracking();
+	GetWorld()->GetSubsystem<UActionSubsystem>()->Reset();
 	if (IsValid(PlagueGoGameState)) {
 		PlagueGoGameState->SetNewGamePhase(EGamePhase::GameOver);
 	}
@@ -133,6 +129,7 @@ void AGM_PlagueTaleGo::BeginPlay() {
 
 	if (IsValid(PlagueGoGameState)) {
 		PlagueGoGameState->SetNewGamePhase(EGamePhase::PlayerTurn);
+		GridManager->ShowCellHighlights(GridManager->GetConnectedCells(GridManager->ActivePlayerPawn->CurrentGridPosition, GridManager->ActivePlayerPawn));
 	}
 }
 
@@ -148,52 +145,10 @@ void AGM_PlagueTaleGo::GameOver() {
 	RestartCurrentLevel();
 }
 
-void AGM_PlagueTaleGo::RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack) {
-	ClearMovingPawnsTracking();
-
-	for (AMasterPawn* PawnItem : PawnsToTrack) {
-		if (IsValid(PawnItem) && PawnItem->bIsMovingSmoothly) {
-			TrackedMovingPawns.AddUnique(PawnItem);
-			PawnItem->OnMovementFinished.RemoveDynamic(this, &AGM_PlagueTaleGo::HandleTrackedPawnMovementFinished);
-			PawnItem->OnMovementFinished.AddDynamic(this, &AGM_PlagueTaleGo::HandleTrackedPawnMovementFinished);
-		}
-	}
-
-	if (TrackedMovingPawns.Num() == 0) {
-		ResolvePhaseAfterAllMovesFinished();
-	}
-}
-
-void AGM_PlagueTaleGo::ClearMovingPawnsTracking() {
-	for (AMasterPawn* PawnItem : TrackedMovingPawns) {
-		if (IsValid(PawnItem)) {
-			PawnItem->OnMovementFinished.RemoveDynamic(this, &AGM_PlagueTaleGo::HandleTrackedPawnMovementFinished);
-		}
-	}
-	TrackedMovingPawns.Reset();
-}
-
-void AGM_PlagueTaleGo::HandleTrackedPawnMovementFinished(AMasterPawn* FinishedPawn) {
-	if (IsValid(FinishedPawn)) {
-		FinishedPawn->OnMovementFinished.RemoveDynamic(this, &AGM_PlagueTaleGo::HandleTrackedPawnMovementFinished);
-		TrackedMovingPawns.Remove(FinishedPawn);
-	}
-
-	TrackedMovingPawns.RemoveAll([](const TObjectPtr<AMasterPawn>& PawnPtr) {
-		return !IsValid(PawnPtr) || !PawnPtr->bIsMovingSmoothly;
-		});
-
-	if (TrackedMovingPawns.Num() == 0) {
-		ResolvePhaseAfterAllMovesFinished();
-	}
-}
-
 void AGM_PlagueTaleGo::ResolvePhaseAfterAllMovesFinished() {
 	if (!ensure(IsValid(PlagueGoGameState)) || !ensure(IsValid(GridManager))) {
 		return;
 	}
-
-	ClearMovingPawnsTracking();
 
 	if (bExitReached) {
 		HandleVictory();
@@ -211,23 +166,23 @@ void AGM_PlagueTaleGo::ResolvePhaseAfterAllMovesFinished() {
 	}
 }
 
+void AGM_PlagueTaleGo::WaitForActions() {
+	GetWorld()->GetSubsystem<UActionSubsystem>()->WaitForIdle(
+		FSimpleDelegate::CreateUObject(this, &AGM_PlagueTaleGo::ResolvePhaseAfterAllMovesFinished));
+}
+
 void AGM_PlagueTaleGo::RunEnemiesTurn() {
 	if (!ensure(IsValid(GridManager))) {
 		return;
 	}
 
-	TArray<AMasterPawn*> MovingEnemies;
 	for (AMasterPawn* Enemy : GridManager->ActiveEnemies) {
-		if (!IsValid(Enemy)) {
-			continue;
-		}
-		Enemy->ExecutePawnTurn();
-		if (Enemy->bIsMovingSmoothly) {
-			MovingEnemies.AddUnique(Enemy);
+		if (IsValid(Enemy)) {
+			Enemy->ExecutePawnTurn();
 		}
 	}
 
-	RegisterMovingPawns(MovingEnemies);
+	WaitForActions();
 }
 
 void AGM_PlagueTaleGo::OnEnemiesMoveFinished() {
@@ -244,6 +199,7 @@ void AGM_PlagueTaleGo::OnEnemiesMoveFinished() {
 			HandleDefeat(GridManager->ActiveHugoPawn);
 			return;
 		}
+		GridManager->ShowCellHighlights(GridManager->GetConnectedCells(GridManager->ActivePlayerPawn->CurrentGridPosition, GridManager->ActivePlayerPawn));
 		PlagueGoGameState->SetNewGamePhase(EGamePhase::PlayerTurn);
 	}
 }
@@ -256,15 +212,9 @@ void AGM_PlagueTaleGo::RunHugoTurn() {
 
 	if (IsValid(GridManager->ActiveHugoPawn)) {
 		GridManager->ActiveHugoPawn->ExecutePawnTurn();
-		if (GridManager->ActiveHugoPawn->bIsMovingSmoothly) {
-			TArray<AMasterPawn*> HugoList;
-			HugoList.Add(GridManager->ActiveHugoPawn);
-			RegisterMovingPawns(HugoList);
-			return;
-		}
 	}
 
-	OnHugoMoveFinished();
+	WaitForActions();
 }
 
 void AGM_PlagueTaleGo::OnHugoMoveFinished() {
@@ -287,7 +237,15 @@ void AGM_PlagueTaleGo::HandleDefeat(AMasterPawn* DefeatedPawn) {
 		return;
 	}
 	UE_LOG(LogTemp, Warning, TEXT("%s has been caught ! Game Over."), *DefeatedPawn->GetName());
-	GameOver();
+
+	if (IsValid(PlagueGoGameState)) {
+		PlagueGoGameState->SetNewGamePhase(EGamePhase::GameOver);
+	}
+	DefeatedPawn->OnKilled();
+	GetWorld()->GetSubsystem<UCameraFocusSubsystem>()->FocusOn(DefeatedPawn, DeathFocus);
+
+	// Le niveau redémarre quand la mise en scène est terminée
+	GetWorld()->GetSubsystem<UActionSubsystem>()->WaitForIdle(FSimpleDelegate::CreateUObject(this, &AGM_PlagueTaleGo::GameOver));
 }
 
 bool AGM_PlagueTaleGo::IsPawnCaughtBy(const AMasterPawn* FriendlyPawn, const AMasterPawn* EnemyPawn) const {

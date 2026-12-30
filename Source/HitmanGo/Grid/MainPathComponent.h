@@ -7,8 +7,8 @@
 class AGridManager;
 class AMainCell;
 class AMasterPawn;
-class UStaticMesh;
 class UStaticMeshComponent;
+class USceneComponent;
 class UGridPathBehaviour;
 
 /**
@@ -22,8 +22,21 @@ class HITMANGO_API AMainPath : public AActor {
 public:
 	AMainPath();
 
+	// Root : c'est lui seul qui tourne, son +X va de A vers B
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	UStaticMeshComponent* PathMesh;
+	TObjectPtr<USceneComponent> PathRoot;
+
+	// Corps, étiré selon la distance entre les deux cases
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> MiddleMesh;
+
+	// Extrémité côté case A, jamais mise à l'échelle
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> LeftMesh;
+
+	// Extrémité côté case B, jamais mise à l'échelle
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> RightMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Grid")
 	AGridManager* GridManager = nullptr;
@@ -44,16 +57,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Grid")
 	bool bInvalidSegment = false;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Path Tiles")
-	TObjectPtr<UStaticMesh> TileMesh;
+	// Longueur du mesh du corps à l'échelle 1
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Path Layout", meta = (ClampMin = "1.0"))
+	float MiddleBaseLength = 100.0f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Path Tiles")
-	float TileZOffset = 0.0f;
+	// Distance entre le bout du corps et la position de l'extrémité
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Path Layout", meta = (ClampMin = "0.0"))
+	float EndOffset = 50.0f;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> SegmentComponents;
-
-	static const FName PathTileTag;
+	// Orientation du root dans le repère de la grille
+	float GetPathYaw() const;
 
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Behaviours")
 	TArray<TObjectPtr<UGridPathBehaviour>> Behaviours;
@@ -67,7 +80,7 @@ public:
 	// Fixe A et B, replace l'acteur au milieu et régénère les tuiles (éditeur uniquement pour le déplacement)
 	void ApplyEndpoints(FIntVector2 NewCellA, FIntVector2 NewCellB);
 
-	// Régénère uniquement les tuiles (sans bouger l'acteur) : utilisé au runtime
+	// Replace les trois meshes sans bouger l'acteur
 	virtual void RebuildSegments();
 
 	virtual void OnGridLayoutChanged(const AMainCell* IgnoredCell) {}
@@ -104,6 +117,5 @@ protected:
 #endif
 
 private:
-	void DestroyTiles();
-	UStaticMesh* GetTileMesh() const;
+	void SetupPathMesh(UStaticMeshComponent* Mesh);
 };
