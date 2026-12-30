@@ -3,19 +3,17 @@
 #include "Grid/MainCellComponent.h"
 #include "Pawns/PlayerPawn.h"
 
-// Vrai pendant un échange : une case d'arrivée ne doit pas relancer une téléportation
-static bool bSwapInProgress = false;
-
 UTeleportBehaviour::UTeleportBehaviour() {
 	Teleportable.AcceptedTeams = { EPawnTeam::Ally };
 }
 
 bool UTeleportBehaviour::CanActivate(const AMainCell* Cell, AMasterPawn* Pawn) const {
-	return IsValid(Pawn) && Pawn->IsA<APlayerPawn>();
+	// Arriver par téléportation n'en relance pas une
+	return IsValid(Pawn) && Pawn->IsA<APlayerPawn>() && !Pawn->bArrivingByTeleport;
 }
 
 void UTeleportBehaviour::Execute(AMainCell* Cell, AMasterPawn* Pawn) {
-	if (bSwapInProgress || !IsValid(Cell) || !IsValid(Cell->GridManager)) {
+	if (!IsValid(Cell) || !IsValid(Cell->GridManager)) {
 		return;
 	}
 
@@ -33,25 +31,28 @@ void UTeleportBehaviour::Execute(AMainCell* Cell, AMasterPawn* Pawn) {
 		return;
 	}
 
-	TGuardValue<bool> SwapGuard(bSwapInProgress, true);
-
+	// Chaque pion activera sa case d'arrivée une fois sorti du sol
 	for (AMasterPawn* DepartingPawn : Departing) {
-		DepartingPawn->TeleportToCell(Target, false);
+		DepartingPawn->TeleportToCell(Target, true);
 	}
 	for (AMasterPawn* ReturningPawn : Returning) {
-		ReturningPawn->TeleportToCell(Source, false);
+		ReturningPawn->TeleportToCell(Source, true);
 	}
 
 	GridManager->RefreshCellPawnOffsets(Source, true);
 	GridManager->RefreshCellPawnOffsets(Target, true);
 
-	// Une fois l'échange terminé, chaque pion active sa case d'arrivée
-	for (AMasterPawn* DepartingPawn : Departing) {
-		GridManager->TriggerCell(Target, DepartingPawn);
+	if (!bFocusCamera) {
+		return;
 	}
-	for (AMasterPawn* ReturningPawn : Returning) {
-		GridManager->TriggerCell(Source, ReturningPawn);
+	AMasterPawn* FocusedPawn = nullptr;
+	if (!Departing.IsEmpty()) {
+		FocusedPawn = Departing[0];
 	}
+	else {
+		FocusedPawn = Returning[0];
+	}
+	Cell->GetWorld()->GetSubsystem<UCameraFocusSubsystem>()->FocusOn(FocusedPawn, CameraFocus);
 }
 
 TArray<AMasterPawn*> UTeleportBehaviour::GetTeleportablePawns(const AGridManager* GridManager, FIntVector2 Coords) const {

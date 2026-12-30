@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "CameraFocusSubsystem.h"
 #include "GM_PlagueTaleGo.generated.h"
 
 class AMasterPawn;
@@ -14,6 +15,8 @@ class HITMANGO_API AGM_PlagueTaleGo : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+	AGM_PlagueTaleGo();
+
 	void PossessPlayerPawn(AMasterPawn* PlayerPawn);
 
 	UFUNCTION(BlueprintCallable, Category = "Turn Management")
@@ -32,6 +35,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Levels")
 	TArray<TSoftObjectPtr<UWorld>> LevelSequence;
 
+	// Zoom au ralenti sur le pion attrapé
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera")
+	FGridCameraFocusSettings DeathFocus;
+
 	UFUNCTION(BlueprintCallable, Category = "Levels")
 	void RestartCurrentLevel();
 
@@ -49,13 +56,8 @@ private:
 	int32 FindCurrentLevelIndex() const;
 	void OpenSequenceLevel(int32 LevelIndex);
 
-	void RegisterMovingPawns(const TArray<AMasterPawn*>& PawnsToTrack);
-	void ClearMovingPawnsTracking();
-
-	UFUNCTION()
-	void HandleTrackedPawnMovementFinished(AMasterPawn* FinishedPawn);
-
 	void ResolvePhaseAfterAllMovesFinished();
+	void WaitForActions();
 
 	void RunEnemiesTurn();
 	void OnEnemiesMoveFinished();
@@ -72,9 +74,6 @@ private:
 
 	UPROPERTY(Transient)
 	AGS_PlagueTaleGo* PlagueGoGameState = nullptr;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<AMasterPawn>> TrackedMovingPawns;
 
 	bool bExitReached = false;
 };

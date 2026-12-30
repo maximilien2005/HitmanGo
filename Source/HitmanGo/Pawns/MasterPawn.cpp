@@ -1,5 +1,6 @@
 #include "MasterPawn.h"
 #include "Grid/GridManager.h"
+#include "ActionSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -141,6 +142,11 @@ void AMasterPawn::BeginPlay() {
 void AMasterPawn::Tick(float DeltaSeconds) {
 	Super::Tick(DeltaSeconds);
 
+	if (bIsTeleporting) {
+		TickTeleport(DeltaSeconds);
+		return;
+	}
+
 	FVector CurrentLocation = GetActorLocation();
 	bool bReachedLocation = CurrentLocation.Equals(TargetWorldLocation, 0.5f);
 
@@ -175,6 +181,11 @@ void AMasterPawn::UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmedi
 	FVector WorldOffset = GridManager->GetActorTransform().TransformVector(CellOffset);
 	TargetWorldLocation = BaseCellWorldLocation + WorldOffset;
 
+	// L'animation de téléportation rejoindra cette position en sortant du sol
+	if (bIsTeleporting) {
+		return;
+	}
+
 	if (bSnapImmediately) {
 		SetActorLocationAndRotation(TargetWorldLocation, TargetWorldRotation);
 		FinishSmoothMovement();
@@ -182,9 +193,16 @@ void AMasterPawn::UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmedi
 	}
 
 	if (!GetActorLocation().Equals(TargetWorldLocation, 0.5f) || !GetActorRotation().Equals(TargetWorldRotation, 0.5f)) {
-		bIsMovingSmoothly = true;
-		SetActorTickEnabled(true);
+		StartSmoothMovement();
 	}
+}
+
+void AMasterPawn::StartSmoothMovement() {
+	if (!bIsMovingSmoothly) {
+		bIsMovingSmoothly = true;
+		GetWorld()->GetSubsystem<UActionSubsystem>()->BeginAction(this);
+	}
+	SetActorTickEnabled(true);
 }
 
 void AMasterPawn::FinishSmoothMovement() {
@@ -192,9 +210,45 @@ void AMasterPawn::FinishSmoothMovement() {
 	bIsMovingSmoothly = false;
 	SetActorTickEnabled(false);
 
+	// Avant OnMovementFinished : l'effet de la case est appliqué quand le tour continue
+	TriggerPendingCell();
+
 	if (bWasMoving) {
 		OnMovementFinished.Broadcast(this);
+		// En dernier : l'effet de la case a pu lancer une autre action
+		GetWorld()->GetSubsystem<UActionSubsystem>()->EndAction(this);
 	}
+}
+
+void AMasterPawn::TriggerPendingCell() {
+	if (!bPendingCellTrigger || !IsValid(GridManager)) {
+		return;
+	}
+	bPendingCellTrigger = false;
+
+	TGuardValue<bool> ArrivalGuard(bArrivingByTeleport, bPendingFromTeleport);
+	bPendingFromTeleport = false;
+	GridManager->TriggerCell(CurrentGridPosition, this);
+}
+
+void AMasterPawn::TickTeleport(float DeltaSeconds) {
+	TeleportTime += DeltaSeconds;
+	const FVector Down(0.0f, 0.0f, -TeleportDepth);
+
+	if (TeleportTime < TeleportHalfDuration) {
+		SetActorLocation(TeleportStart + Down * (TeleportTime / TeleportHalfDuration));
+		return;
+	}
+
+	const float RiseAlpha = (TeleportTime - TeleportHalfDuration) / TeleportHalfDuration;
+	if (RiseAlpha < 1.0f) {
+		SetActorLocationAndRotation(TargetWorldLocation + Down * (1.0f - RiseAlpha), TargetWorldRotation);
+		return;
+	}
+
+	bIsTeleporting = false;
+	SetActorLocationAndRotation(TargetWorldLocation, TargetWorldRotation);
+	FinishSmoothMovement();
 }
 
 void AMasterPawn::ApplyCellSlotOffset(const FVector& LocalSlotOffset, bool bSnapImmediately) {
@@ -237,8 +291,7 @@ void AMasterPawn::SetFacingDirection(EGridDirection NewDirection) {
 	}
 	TargetWorldRotation = GridManager->DirectionToWorldRotation(NewDirection);
 	if (!GetActorRotation().Equals(TargetWorldRotation, 0.5f)) {
-		bIsMovingSmoothly = true;
-		SetActorTickEnabled(true);
+		StartSmoothMovement();
 	}
 
 	OnPawnRotated.Broadcast(this, NewDirection);
@@ -277,9 +330,12 @@ bool AMasterPawn::MoveToCell(FIntVector2 TargetCellCoords) {
 	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, false);
 	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, false);
 
-	// Les suiveurs (Hugo) arrivent avant que la case ne s'active
 	OnPawnMovedToCell.Broadcast(this, TargetCellCoords);
-	GridManager->TriggerCell(TargetCellCoords, this);
+
+	bPendingCellTrigger = true;
+	if (!bIsMovingSmoothly) {
+		TriggerPendingCell();
+	}
 
 	return true;
 }
@@ -328,15 +384,21 @@ void AMasterPawn::TeleportToCell(FIntVector2 TargetCellCoords, bool bTriggerDest
 		return;
 	}
 
+	// Remplace l'activation de la case vers laquelle le pion marchait
+	bPendingCellTrigger = bTriggerDestinationCell;
+	bPendingFromTeleport = bTriggerDestinationCell;
+
+	// Démarré avant le replacement : les positions ne servent plus que de destination
+	TeleportStart = GetActorLocation();
+	TeleportTime = 0.0f;
+	bIsTeleporting = true;
+	StartSmoothMovement();
+
 	FIntVector2 PreviousGridPosition = CurrentGridPosition;
 	CurrentGridPosition = TargetCellCoords;
 
 	GridManager->RefreshCellPawnOffsets(PreviousGridPosition, true);
 	GridManager->RefreshCellPawnOffsets(CurrentGridPosition, true);
-
-	if (bTriggerDestinationCell) {
-		GridManager->TriggerCell(TargetCellCoords, this);
-	}
 
 	OnPawnTeleported.Broadcast(this, TargetCellCoords);
 }

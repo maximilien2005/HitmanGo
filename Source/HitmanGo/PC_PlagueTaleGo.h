@@ -10,6 +10,7 @@ class UInputMappingContext;
 class UInputAction;
 class AGridManager;
 class UUserWidget;
+class UPauseMenuWidget;
 
 UCLASS()
 class HITMANGO_API APC_PlagueTaleGo : public APlayerController
@@ -25,6 +26,16 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> LevelControlsWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Actions")
+	UInputAction* PauseAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UPauseMenuWidget> PauseMenuWidgetClass;
+
+	// Ouvre ou ferme le menu
+	UFUNCTION(BlueprintCallable, Category = "UI")
+	void TogglePauseMenu();
 
 protected:
 	virtual void BeginPlay() override;
@@ -42,4 +53,7 @@ private:
 	TObjectPtr<UUserWidget> LevelControlsWidget;
 
 	bool bIsPawnSelected = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPauseMenuWidget> PauseMenuWidget;
 };

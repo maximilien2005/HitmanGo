@@ -10,6 +10,8 @@
 #include "Pawns/PlayerPawn.h"
 #include "GM_PlagueTaleGo.h"
 #include "Blueprint/UserWidget.h"
+#include "PauseMenuWidget.h"
+//#include "ActionSubsystem.h"
 
 void APC_PlagueTaleGo::BeginPlay() {
 	Super::BeginPlay();
@@ -50,6 +52,10 @@ void APC_PlagueTaleGo::SetupInputComponent() {
 	Super::SetupInputComponent();
 	UEnhancedInputComponent* EnhancedInputComponent = CastChecked<UEnhancedInputComponent>(InputComponent);
 
+	if (ensure(IsValid(PauseAction))) {
+		EnhancedInputComponent->BindAction(PauseAction, ETriggerEvent::Started, this, &APC_PlagueTaleGo::TogglePauseMenu);
+	}
+
 	if (!ensure(IsValid(ClickAction))) {
 		return;
 	}
@@ -63,11 +69,14 @@ void APC_PlagueTaleGo::OnClickStarted() {
 		return;
 	}
 
+	/*
+	if (GetWorld()->GetSubsystem<UActionSubsystem>()->IsBusy()) {
+		return;
+	}
+	*/
 	if (GridManager->ActivePlayerPawn->bIsMovingSmoothly) {
 		return;
 	}
-
-	GridManager->ClearCellHighlights();
 
 	if (GS->CurrentGamePhase == EGamePhase::PlayerTurn) {
 		FHitResult HitResult;
@@ -93,27 +102,27 @@ void APC_PlagueTaleGo::OnClickStarted() {
 			);
 		}
 
-		const bool bHitPlayerPawn =
-			bGotHit &&
-			HitResult.GetActor() == GridManager->ActivePlayerPawn;
-
-		if (bHitPlayerPawn) {
-			bIsPawnSelected = true;
-			GridManager->ShowCellHighlights(GridManager->GetConnectedCells(GridManager->ActivePlayerPawn->CurrentGridPosition, GridManager->ActivePlayerPawn));
-			return;
-		}
-
-		if (bIsPawnSelected) {
-			FIntVector2 TargetCellCoords;
-			bool bIsValidCell = GridManager->WorldToGridLocation(HitResult.ImpactPoint, TargetCellCoords);
-			if (bGotHit && bIsValidCell && GridManager->ActivePlayerPawn->MoveToCell(TargetCellCoords)) {
-				AGM_PlagueTaleGo* GM = GetWorld()->GetAuthGameMode<AGM_PlagueTaleGo>();
-				if (!ensure(IsValid(GM))) {
-					return;
-				}
-				GM->StartPlayerMovement(GridManager->ActivePlayerPawn);
+		FIntVector2 TargetCellCoords;
+		bool bIsValidCell = GridManager->WorldToGridLocation(HitResult.ImpactPoint, TargetCellCoords);
+		if (bGotHit && bIsValidCell && GridManager->ActivePlayerPawn->MoveToCell(TargetCellCoords)) {
+			AGM_PlagueTaleGo* GM = GetWorld()->GetAuthGameMode<AGM_PlagueTaleGo>();
+			if (!ensure(IsValid(GM))) {
+				return;
 			}
+			GM->StartPlayerMovement(GridManager->ActivePlayerPawn);
+			GridManager->ClearCellHighlights();
 		}
 	}
-	bIsPawnSelected = false;
+}
+
+void APC_PlagueTaleGo::TogglePauseMenu() {
+	if (!IsValid(PauseMenuWidget)) {
+		if (!ensure(PauseMenuWidgetClass)) {
+			return;
+		}
+		PauseMenuWidget = CreateWidget<UPauseMenuWidget>(this, PauseMenuWidgetClass);
+	}
+	if (ensure(IsValid(PauseMenuWidget))) {
+		PauseMenuWidget->Toggle();
+	}
 }

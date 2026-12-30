@@ -58,7 +58,26 @@ protected:
 	FRotator TargetWorldRotation = FRotator::ZeroRotator;
 
 	void UpdateVisualTarget(const FVector& CellOffset, bool bSnapImmediately);
+	void StartSmoothMovement();
+	void TickTeleport(float DeltaSeconds);
+
+	FVector TeleportStart = FVector::ZeroVector;
+	float TeleportTime = 0.0f;
+	bool bIsTeleporting = false;
+	bool bPendingFromTeleport = false;
 	void FinishSmoothMovement();
+	void TriggerPendingCell();
+
+	// La case d'arrivée ne s'active qu'à la fin de la marche
+	bool bPendingCellTrigger = false;
+
+	// Durée de la descente, puis de la montée
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grid | Teleport", meta = (ClampMin = "0.01"))
+	float TeleportHalfDuration = 0.4f;
+
+	// Doit dépasser la hauteur du pion
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grid | Teleport", meta = (ClampMin = "0.0"))
+	float TeleportDepth = 150.0f;
 
 public:
 	UPROPERTY(BlueprintAssignable, Category = "Grid | Movement")
@@ -139,6 +158,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Grid | Layout")
 	void ApplyCellSlotOffset(const FVector& LocalSlotOffset, bool bSnapImmediately = false);
+
+	// Vrai pendant que la case d'arrivée d'une téléportation s'active
+	bool bArrivingByTeleport = false;
+
+	// Le Blueprint joue ici l'animation de mort
+	UFUNCTION(BlueprintImplementableEvent, Category = "Grid | Visuals")
+	void OnKilled();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Grid | Visuals")
 	void OnDuoModeChanged(bool bHasHugoPartner);
